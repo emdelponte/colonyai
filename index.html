@@ -1,0 +1,739 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ColonyAI</title>
+<meta name="claude:search" content="ColonyAI is a minimal phone-first tool for measuring fungal colony growth from a photo of a Petri dish. The user marks the plate by tapping its edge or with an AI tap, enters the plate diameter, then selects the colony by color with a live threshold or with an AI tap, and reads colony area in square millimetres, equivalent diameter and percentage of the plate. It works like a magic-wand selection with a calibrated scale and a saved list of measurements.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:dark;--bg:light-dark(#f6f6f3,#0f1210);--panel:light-dark(#ffffff,#181c19);--ink:light-dark(#111412,#eef1ee);--mute:light-dark(#5d645f,#9aa39d);--line:light-dark(#e2e4df,#2a302c);--leaf:light-dark(#256b3e,#5fc27f);--rust:#e2711d;--hot:#ff2fb3}
+:root,:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark} /* always dark */
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Inter,system-ui,sans-serif;overflow-x:clip}
+button,label.btn,input{font:inherit}
+button,label.btn{min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:0 14px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+button:focus-visible,label.btn:focus-within,input:focus-visible{outline:2px solid var(--rust);outline-offset:2px}
+.primary{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#splash{position:fixed;inset:0;z-index:50;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px max(24px,env(safe-area-inset-left,0px));text-align:center;transition:opacity .35s ease}
+#splash.out{opacity:0;pointer-events:none}
+#splash svg{width:min(52vw,210px);height:auto}
+#splash h2{font:700 clamp(40px,11vw,56px)/1.05 "Space Grotesk",system-ui,sans-serif;margin:0;letter-spacing:-.02em}
+#splash h2 b{color:var(--leaf)}
+#splash p{margin:0;color:var(--mute);max-width:30ch}
+#enter{min-width:200px;min-height:52px;font-size:18px;border-radius:999px}
+#splashStatus{font-size:13px;min-height:1.4em}
+.credit{position:absolute;bottom:max(16px,env(safe-area-inset-bottom,0px));left:0;right:0;font-size:13px;color:var(--mute);letter-spacing:.01em}
+</style>
+<div id="splash" role="dialog" aria-label="ColonyAI">
+  <svg viewBox="0 0 200 200" aria-hidden="true">
+    <circle cx="100" cy="100" r="94" fill="#8fa3b0" opacity=".35"/>
+    <circle cx="100" cy="100" r="94" fill="none" stroke="#c9d5dc" stroke-width="4"/>
+    <circle cx="100" cy="100" r="84" fill="#5f7685"/>
+    <circle cx="100" cy="100" r="84" fill="none" stroke="#9fb2bd" stroke-width="1.5"/>
+    <path d="M100 46 C122 44 146 58 152 80 C160 104 150 132 128 146 C108 158 80 154 64 138 C46 120 44 92 56 72 C66 56 82 47 100 46Z" fill="#eef0ef"/>
+    <path d="M100 62 C116 62 134 74 136 92 C140 112 128 130 110 136 C94 142 74 134 68 118 C60 100 66 80 80 70 C86 65 93 62 100 62Z" fill="#dfe2df"/>
+    <circle cx="100" cy="98" r="10" fill="#c9bfb4"/>
+    <path d="M100 46 C122 44 146 58 152 80 C160 104 150 132 128 146 C108 158 80 154 64 138 C46 120 44 92 56 72 C66 56 82 47 100 46Z" fill="none" stroke="#ff2fb3" stroke-width="2.5"/>
+  </svg>
+  <h2>Colony<b>AI</b></h2>
+  <p>Fungal colony growth from a Petri dish photo: mark the plate, tap the colony, read area and diameter.</p>
+  <button class="primary" id="enter">Enter</button>
+  <span class="note" id="splashStatus">Preparing the AI model…</span>
+  <small class="credit">Plant Disease Laboratory IDATA/UFV</small>
+</div>
+
+<style>
+.app{min-height:100%;max-width:1100px;margin:0 auto;display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:10px;padding:10px 16px 8px}
+h1{font:700 24px/1.05 "Space Grotesk",system-ui,sans-serif;margin:0;letter-spacing:-.01em;flex:1}
+h1 b{color:var(--leaf)}
+#file,#cam{position:absolute;width:1px;height:1px;opacity:0}
+.main{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:0 16px 16px}
+@media(min-width:900px){.main{grid-template-columns:minmax(0,1fr) 340px;align-items:start}}
+#vp{position:relative;overflow:hidden;touch-action:none;border-radius:16px;background:light-dark(#e6e8e3,#1b1f1c);margin:0 auto;cursor:crosshair}
+#stage{position:absolute;left:0;top:0;transform-origin:0 0}
+#stage canvas{position:absolute;left:0;top:0;width:100%;height:100%;display:block}
+#eye,#outl{position:absolute;bottom:8px;min-height:36px;padding:0 12px;font-size:14px;border-radius:999px;background:rgba(0,0,0,.55);color:#fff;border:2px solid transparent;z-index:2}
+#eye{right:8px}#outl{left:8px}
+#outl[aria-pressed=true]{border-color:var(--hot);color:var(--hot);background:rgba(0,0,0,.7)}
+.sev{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-top:10px}
+.sev strong{font:700 44px/1 "Space Grotesk",system-ui,sans-serif;color:var(--rust);font-variant-numeric:tabular-nums}
+.sev span{font-size:16px;color:var(--ink);font-variant-numeric:tabular-nums}
+.sev small{font-size:14px;color:var(--mute);width:100%}
+.panel{display:flex;flex-direction:column;gap:12px}
+.tabs{display:flex;gap:18px;font-size:15px}
+.tabs button{min-height:36px;border:0;background:none;padding:0;color:var(--mute);border-bottom:2px solid transparent;border-radius:0}
+.tabs button[aria-pressed=true]{color:var(--ink);font-weight:600;border-bottom-color:var(--leaf)}
+.ins{font-size:17px;margin:0}
+.mode{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.mode button{border:0;border-radius:0;min-height:40px;font-size:15px;color:var(--mute);background:none}
+.mode button[aria-pressed=true]{background:var(--leaf);color:#fff;font-weight:600}
+#aiSign[aria-pressed=true]{border-color:#ff5a5a;color:#ff7a7a}
+.dia{display:flex;align-items:center;gap:10px;font-size:15px}
+.dia input{width:6em;min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:0 10px;font-size:16px}
+input[type=range]{width:100%;height:44px;accent-color:var(--leaf);margin:0}
+.row{display:flex;gap:8px}
+.row>button{flex:1}
+details{font-size:15px;color:var(--mute)}
+summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
+details .in{display:flex;flex-direction:column;gap:4px;padding-bottom:8px}
+.check{display:flex;gap:10px;align-items:center;min-height:40px;color:var(--ink)}
+.check input{width:20px;height:20px;accent-color:var(--leaf)}
+table{width:100%;border-collapse:collapse;font-size:15px;color:var(--ink)}
+td{padding:6px 2px;border-bottom:1px solid var(--line)}
+td.n{text-align:right;font-variant-numeric:tabular-nums}
+td button{min-height:32px;padding:0 8px;border:0;background:none;color:var(--mute)}
+.note{font-size:13px;color:var(--mute);margin:0}
+[hidden]{display:none!important}
+.foot{text-align:center;font-size:13px;color:var(--mute);padding:8px 16px max(16px,env(safe-area-inset-bottom,0px));margin-top:auto}
+</style>
+<div class="app">
+<header>
+  <h1>Colony<b>AI</b></h1>
+  <label class="btn" for="cam">Take photo<input id="cam" type="file" accept="image/*" capture="environment"></label>
+  <label class="btn primary" for="file">Upload<input id="file" type="file" accept="image/*"></label>
+</header>
+<div class="main">
+<section aria-label="Image">
+  <div id="vp"><div id="stage"><canvas id="base"></canvas><canvas id="ov"></canvas></div><button id="outl" aria-pressed="false" title="Show the colony as an outline">Outline colony</button><button id="eye" title="Hold to see the original">Hold: original</button></div>
+  <div class="sev"><strong id="rPct">–</strong><span id="rMm"></span><small id="rPlate"></small></div>
+</section>
+
+<section class="panel" aria-label="Controls">
+  <div class="tabs" role="group" aria-label="Steps">
+    <button id="s1" aria-pressed="true">1 Plate</button>
+    <button id="s2" aria-pressed="false">2 Colony</button>
+  </div>
+  <div class="mode" id="modeRow" role="group" aria-label="Selection method">
+    <button id="mA" aria-pressed="true">Tap the edge</button>
+    <button id="mB" aria-pressed="false">AI (tap it)</button>
+  </div>
+  <label class="dia" id="diaRow">Plate diameter <input id="dia" type="number" inputmode="decimal" min="10" max="300" step="0.5" value="90"> mm</label>
+  <p class="ins" id="ins"></p>
+  <div class="row" id="aiRow" hidden>
+    <button id="aiSign" aria-pressed="false">Tap adds</button>
+  </div>
+  <p class="note" id="aiStatus" hidden></p>
+  <input id="tol" type="range" min="1" max="80" step="0.5" value="15" aria-label="Threshold">
+  <div class="row">
+    <button id="undo">Undo</button>
+    <button class="primary" id="next">Next</button>
+  </div>
+  <details id="more">
+    <summary>More</summary>
+    <div class="in">
+      <button id="auto">Automatic threshold</button>
+      <label class="check"><input id="con" type="checkbox" checked> Colony: only the patch I tap</label>
+      <p class="note">Plate: tap at least 3 points on the edge whose diameter you entered; more points give a better circle. Threshold <span id="tolv">15</span> (color distance in CIELAB, lightness weighted half). Pinch or scroll to zoom; double-tap to fit.</p>
+    </div>
+  </details>
+  <details id="saved">
+    <summary id="savedSum">Saved (0)</summary>
+    <div class="in">
+      <table><tbody id="list"></tbody></table>
+      <div class="row"><button id="copy">Copy CSV</button><button id="clearList">Clear</button></div>
+    </div>
+  </details>
+</section>
+</div>
+<footer class="foot">Plant Disease Laboratory IDATA/UFV</footer>
+</div>
+
+<script>
+{
+const $ = (id) => document.getElementById(id);
+const vp = $('vp'), stage = $('stage'), base = $('base'), ov = $('ov');
+const bctx = base.getContext('2d', { willReadFrequently: true }), octx = ov.getContext('2d');
+const MAXDIM = 1200;   // the AI model works at 1024 px, so larger images only slow things down
+
+// ---------- state ----------
+// step 1 = plate (mode 'rim' or 'ai'); step 2 = colony (mode 'color' or 'ai')
+const S = {
+  W: 0, H: 0, N: 0, L: null, A: null, B: null, rgb: null, name: 'sample',
+  step: 1, mode: { 1: 'rim', 2: 'color' }, dia: 90,
+  rim: [], circle: null, plate: null, plateAi: null,
+  seeds: [], tol: 15, min: null, con: true, col: null, colPx: 0,
+  ai: { pts: { 1: [], 2: [] }, mask: { 1: null, 2: null }, inputs: null, emb: null, token: 0 }
+};
+window.colonyai = S;   // read-only handle for debugging in the console
+try { const d = +localStorage.getItem('colonyai-dia'); if (d > 0) S.dia = d; } catch (err) { }
+$('dia').value = S.dia;
+let scale = 1, tx = 0, ty = 0, showOv = true, outline = false;
+const isAi = (k) => (k === 1 ? S.mode[1] : S.mode[2]) === 'ai';
+
+// ---------- color ----------
+const lin = new Float32Array(256);
+for (let i = 0; i < 256; i++) { const c = i / 255; lin[i] = c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }
+const f = (t) => t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116;
+function toLab(d, n) {
+  const L = new Float32Array(n), A = new Float32Array(n), B = new Float32Array(n);
+  for (let i = 0, j = 0; i < n; i++, j += 4) {
+    const r = lin[d[j]], g = lin[d[j + 1]], b = lin[d[j + 2]];
+    const x = f((0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047);
+    const y = f(0.2126 * r + 0.7152 * g + 0.0722 * b);
+    const z = f((0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883);
+    L[i] = 116 * y - 16; A[i] = 500 * (x - y); B[i] = 200 * (y - z);
+  }
+  return [L, A, B];
+}
+
+// ---------- image loading ----------
+function setImage(src, name) {
+  const w0 = src.width, h0 = src.height, k = Math.min(1, MAXDIM / Math.max(w0, h0));
+  const W = Math.round(w0 * k), H = Math.round(h0 * k);
+  base.width = ov.width = W; base.height = ov.height = H;
+  bctx.drawImage(src, 0, 0, W, H);
+  const d = bctx.getImageData(0, 0, W, H).data;
+  Object.assign(S, { W, H, N: W * H, rgb: d, name: name || 'sample' });
+  [S.L, S.A, S.B] = toLab(d, S.N);
+  S.rim = []; S.circle = null; S.plateAi = null; S.seeds = []; S.min = null;
+  S.ai = { pts: { 1: [], 2: [] }, mask: { 1: null, 2: null }, inputs: null, emb: null, token: S.ai.token + 1 };
+  S.plate = new Uint8Array(S.N); S.col = new Uint8Array(S.N); S.colPx = 0;
+  layout(); resetView(); setStep(1); update();
+  if (isAi(1) || isAi(2)) embed().catch(aiFail);
+}
+
+async function loadFile(fl) {
+  if (!fl || !/^image\//.test(fl.type)) return;
+  $('ins').textContent = 'Loading image…';
+  let bmp;
+  try { bmp = await createImageBitmap(fl, { imageOrientation: 'from-image' }); }
+  catch (err) {
+    bmp = await new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = no; im.src = URL.createObjectURL(fl); });
+  }
+  setImage(bmp, fl.name.replace(/\.[^.]+$/, ''));
+}
+['file', 'cam'].forEach((id) => $(id).addEventListener('change', (e) => { loadFile(e.target.files[0]); e.target.value = ''; }));
+
+// ---------- plate: circle through the tapped edge points (least squares) ----------
+function fitCircle(pts) {
+  if (pts.length < 3) return null;
+  // x² + y² + D x + E y + F = 0  →  normal equations for D, E, F
+  let sxx = 0, sxy = 0, syy = 0, sx = 0, sy = 0, n = pts.length, bx = 0, by = 0, b1 = 0;
+  for (const { x, y } of pts) {
+    const z = -(x * x + y * y);
+    sxx += x * x; sxy += x * y; syy += y * y; sx += x; sy += y;
+    bx += x * z; by += y * z; b1 += z;
+  }
+  const M = [[sxx, sxy, sx], [sxy, syy, sy], [sx, sy, n]], v = [bx, by, b1];
+  const det = (m) => m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+  const d0 = det(M); if (Math.abs(d0) < 1e-9) return null;
+  const col = (j) => M.map((r, i) => r.map((c, k) => (k === j ? v[i] : c)));
+  const D = det(col(0)) / d0, E = det(col(1)) / d0, F = det(col(2)) / d0;
+  const cx = -D / 2, cy = -E / 2, r2 = cx * cx + cy * cy - F;
+  return r2 > 0 ? { cx, cy, r: Math.sqrt(r2) } : null;
+}
+
+// circle from an AI mask: centroid and the radius of a circle of equal area
+function circleFromMask(m) {
+  let n = 0, sx = 0, sy = 0;
+  for (let i = 0; i < S.N; i++) if (m[i]) { n++; sx += i % S.W; sy += (i / S.W) | 0; }
+  return n ? { cx: sx / n, cy: sy / n, r: Math.sqrt(n / Math.PI) } : null;
+}
+
+function computePlate() {
+  S.circle = isAi(1) ? (S.ai.mask[1] ? circleFromMask(S.ai.mask[1]) : null) : fitCircle(S.rim);
+  const p = S.plate; p.fill(0);
+  const c = S.circle; if (!c) return;
+  const r2 = c.r * c.r;
+  for (let y = Math.max(0, Math.floor(c.cy - c.r)); y <= Math.min(S.H - 1, Math.ceil(c.cy + c.r)); y++)
+    for (let x = Math.max(0, Math.floor(c.cx - c.r)); x <= Math.min(S.W - 1, Math.ceil(c.cx + c.r)); x++)
+      if ((x - c.cx) ** 2 + (y - c.cy) ** 2 <= r2) p[y * S.W + x] = 1;
+}
+
+// ---------- colony: color distance ----------
+function seedAt(x, y) {
+  let l = 0, a = 0, b = 0, n = 0;
+  for (let yy = Math.max(0, y - 2); yy <= Math.min(S.H - 1, y + 2); yy++)
+    for (let xx = Math.max(0, x - 2); xx <= Math.min(S.W - 1, x + 2); xx++) {
+      const i = yy * S.W + xx; l += S.L[i]; a += S.A[i]; b += S.B[i]; n++;
+    }
+  const s = { x, y, l: l / n, a: a / n, b: b / n }, dist = new Float32Array(S.N);
+  for (let i = 0; i < S.N; i++) {
+    const dl = (S.L[i] - s.l) * 0.5, da = S.A[i] - s.a, db = S.B[i] - s.b;
+    dist[i] = Math.sqrt(dl * dl + da * da + db * db);
+  }
+  s.dist = dist;
+  return s;
+}
+function rebuildMin() {
+  if (!S.seeds.length) { S.min = null; return; }
+  const m = Float32Array.from(S.seeds[0].dist);
+  for (let j = 1; j < S.seeds.length; j++) { const d = S.seeds[j].dist; for (let i = 0; i < S.N; i++) if (d[i] < m[i]) m[i] = d[i]; }
+  S.min = m;
+}
+function otsu(dist, mask) {
+  const BINS = 200, MAX = 100, h = new Float64Array(BINS);
+  let n = 0;
+  for (let i = 0; i < dist.length; i++) if (!mask || mask[i]) { h[Math.min(BINS - 1, dist[i] / MAX * BINS | 0)]++; n++; }
+  let sum = 0; for (let i = 0; i < BINS; i++) sum += i * h[i];
+  let wB = 0, sB = 0, best = 0, t = 0;
+  for (let i = 0; i < BINS; i++) {
+    wB += h[i]; if (!wB) continue;
+    const wF = n - wB; if (!wF) break;
+    sB += i * h[i];
+    const v = wB * wF * (sB / wB - (sum - sB) / wF) ** 2;
+    if (v > best) { best = v; t = i; }
+  }
+  return Math.max(1, Math.min(80, Math.round((t + 1) / BINS * MAX * 2) / 2));
+}
+
+function flood(cand, starts) {
+  const out = new Uint8Array(S.N), st = [], W = S.W, N = S.N;
+  for (const k of starts) if (cand[k] && !out[k]) { out[k] = 1; st.push(k); }
+  while (st.length) {
+    const k = st.pop(), x = k % W;
+    if (x > 0 && cand[k - 1] && !out[k - 1]) { out[k - 1] = 1; st.push(k - 1); }
+    if (x < W - 1 && cand[k + 1] && !out[k + 1]) { out[k + 1] = 1; st.push(k + 1); }
+    if (k >= W && cand[k - W] && !out[k - W]) { out[k - W] = 1; st.push(k - W); }
+    if (k < N - W && cand[k + W] && !out[k + W]) { out[k + W] = 1; st.push(k + W); }
+  }
+  return out;
+}
+function fillHoles(m) {
+  const N = S.N, W = S.W, out = new Uint8Array(N), starts = [];
+  for (let i = 0; i < N; i++) out[i] = m[i] ? 0 : 1;
+  for (let x = 0; x < W; x++) starts.push(x, N - W + x);
+  for (let y = 0; y < S.H; y++) starts.push(y * W, y * W + W - 1);
+  const outside = flood(out, starts);
+  for (let i = 0; i < N; i++) if (!outside[i]) m[i] = 1;
+}
+function dropSpecks(m) {
+  const W = S.W, N = S.N, seen = new Uint8Array(N), minA = Math.max(30, N * 0.0005), st = [], comp = [];
+  for (let s = 0; s < N; s++) {
+    if (!m[s] || seen[s]) continue;
+    comp.length = 0; st.push(s); seen[s] = 1;
+    while (st.length) {
+      const k = st.pop(), x = k % W; comp.push(k);
+      if (x > 0 && m[k - 1] && !seen[k - 1]) { seen[k - 1] = 1; st.push(k - 1); }
+      if (x < W - 1 && m[k + 1] && !seen[k + 1]) { seen[k + 1] = 1; st.push(k + 1); }
+      if (k >= W && m[k - W] && !seen[k - W]) { seen[k - W] = 1; st.push(k - W); }
+      if (k < N - W && m[k + W] && !seen[k + W]) { seen[k + W] = 1; st.push(k + W); }
+    }
+    if (comp.length < minA) for (const k of comp) m[k] = 0;
+  }
+}
+
+function computeColony() {
+  const N = S.N, col = S.col, p = S.plate;
+  col.fill(0); S.colPx = 0;
+  if (!S.circle) return;
+  if (isAi(2)) {
+    const m = S.ai.mask[2]; if (!m) return;
+    for (let i = 0; i < N; i++) col[i] = m[i] && p[i] ? 1 : 0;
+  } else {
+    if (!S.min) return;
+    const t = S.tol, m = S.min;
+    for (let i = 0; i < N; i++) col[i] = p[i] && m[i] <= t ? 1 : 0;
+    if (S.con) col.set(flood(col, S.seeds.map((s) => s.y * S.W + s.x)));
+    else dropSpecks(col);
+    fillHoles(col);
+    for (let i = 0; i < N; i++) if (!p[i]) col[i] = 0;
+  }
+  let c = 0; for (let i = 0; i < N; i++) c += col[i];
+  S.colPx = c;
+}
+
+// ---------- measurements ----------
+function measure() {
+  if (!S.circle) return null;
+  const mmPx = S.dia / (2 * S.circle.r);                 // mm per pixel
+  const plateMm2 = Math.PI * (S.dia / 2) ** 2;
+  const colMm2 = S.colPx * mmPx * mmPx;
+  return { mmPx, plateMm2, colMm2, pct: 100 * colMm2 / plateMm2, eqDia: 2 * Math.sqrt(colMm2 / Math.PI) };
+}
+
+// ---------- drawing ----------
+function draw() {
+  const id = octx.createImageData(S.W, S.H), o = new Uint32Array(id.data.buffer);
+  const c = S.circle, W = S.W, H = S.H, col = S.col;
+  if (showOv && c) {
+    const OUT1 = 0xbb1e1208, OUT2 = 0xc8100c0a, COL = 0xd2b32fff, EDGE = 0xffb32fff; // ABGR, little-endian
+    const lines = outline && S.step === 2;
+    for (let i = 0; i < S.N; i++) {
+      if (!S.plate[i]) o[i] = S.step === 1 ? OUT1 : OUT2;
+      else if (S.step === 2 && col[i] && !lines) o[i] = COL;
+    }
+    if (lines) {
+      const r = Math.max(0, Math.ceil(0.75 * W / (vp.clientWidth * scale)) - 1);
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        const i = y * W + x;
+        if (!col[i]) continue;
+        if (x > 0 && x < W - 1 && y > 0 && y < H - 1 && col[i - 1] && col[i + 1] && col[i - W] && col[i + W]) continue;
+        for (let yy = Math.max(0, y - r); yy <= Math.min(H - 1, y + r); yy++)
+          for (let xx = Math.max(0, x - r); xx <= Math.min(W - 1, x + r); xx++) o[yy * W + xx] = EDGE;
+      }
+    }
+  }
+  octx.putImageData(id, 0, 0);
+  if (!showOv) return;
+  const px = W / (vp.clientWidth * scale);                // image pixels per screen pixel
+  if (c && S.step === 1) {
+    octx.beginPath(); octx.arc(c.cx, c.cy, c.r, 0, 7);
+    octx.lineWidth = 2.5 * px; octx.strokeStyle = '#5fc27f'; octx.stroke();
+  }
+  const r = Math.max(4, 9 * px);
+  const marks = isAi(S.step) ? S.ai.pts[S.step] : (S.step === 1 ? S.rim : S.seeds);
+  for (const s of marks) {
+    octx.beginPath(); octx.arc(s.x, s.y, r, 0, 7);
+    octx.lineWidth = r / 3; octx.strokeStyle = s.label === 0 ? '#ff5a5a' : '#fff'; octx.stroke();
+    octx.lineWidth = r / 6; octx.strokeStyle = '#000'; octx.stroke();
+  }
+}
+
+const fmt = (n, d = 1) => n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+function readout() {
+  const m = measure();
+  const has = m && S.colPx > 0;
+  $('rPct').textContent = has ? fmt(m.pct) + '%' : '–';
+  $('rMm').textContent = has ? `Ø ${fmt(m.eqDia)} mm · ${fmt(m.colMm2, 0)} mm²` : '';
+  $('rPlate').textContent = m ? `of a ${fmt(S.dia, S.dia % 1 ? 1 : 0)} mm plate (${fmt(m.plateMm2, 0)} mm²)` : '';
+  $('tolv').textContent = S.tol;
+}
+
+let pending = 0;
+function update(what) {
+  if (pending) return;
+  pending = requestAnimationFrame(() => {
+    pending = 0;
+    if (what !== 'col') computePlate();
+    computeColony(); draw(); readout();
+  });
+}
+
+// ---------- steps ----------
+const INS = {
+  rim: 'Tap 3 or more points on the plate edge.',
+  ai1: 'Tap the plate (the agar). Tap again to add missing parts.',
+  color: 'Tap the colony. Slide until pink covers it.',
+  ai2: 'Tap the colony. Tap again to add missing parts.'
+};
+function setStep(k) {
+  S.step = k;
+  ['s1', 's2'].forEach((id, i) => $(id).setAttribute('aria-pressed', String(i + 1 === k)));
+  const ai = isAi(k);
+  $('mA').textContent = k === 1 ? 'Tap the edge' : 'By color';
+  $('mB').textContent = k === 1 ? 'AI (tap the plate)' : 'AI (tap the colony)';
+  $('mA').setAttribute('aria-pressed', String(!ai));
+  $('mB').setAttribute('aria-pressed', String(ai));
+  $('ins').textContent = k === 1 ? (ai ? INS.ai1 : INS.rim) : (ai ? INS.ai2 : INS.color);
+  $('diaRow').hidden = k !== 1;
+  $('aiRow').hidden = !ai;
+  $('aiStatus').hidden = !ai || !$('aiStatus').textContent;
+  $('tol').hidden = k === 1 || ai;
+  $('tol').value = S.tol;
+  $('outl').hidden = k !== 2;
+  $('next').textContent = k === 1 ? 'Next' : 'Save';
+  readout(); draw();
+}
+$('s1').onclick = () => setStep(1);
+$('s2').onclick = () => setStep(2);
+$('next').onclick = () => { if (S.step === 1) setStep(2); else save(); };
+function setMode(ai) {
+  const k = S.step;
+  S.mode[k] = ai ? 'ai' : (k === 1 ? 'rim' : 'color');
+  setStep(k); update();
+  if (ai) embed().catch(aiFail);
+}
+$('mA').onclick = () => setMode(false);
+$('mB').onclick = () => setMode(true);
+
+$('dia').addEventListener('input', (e) => {
+  const v = +e.target.value; if (!(v > 0)) return;
+  S.dia = v; try { localStorage.setItem('colonyai-dia', String(v)); } catch (err) { }
+  readout();
+});
+$('tol').addEventListener('input', (e) => { S.tol = +e.target.value; update('col'); });
+$('auto').onclick = () => {
+  if (!S.min) return;
+  S.tol = otsu(S.min, S.plate); $('tol').value = S.tol; update('col');
+};
+$('undo').onclick = () => {
+  const k = S.step;
+  if (isAi(k)) { S.ai.pts[k].pop(); decode(k).catch(aiFail); return; }
+  if (k === 1) { S.rim.pop(); update(); } else { S.seeds.pop(); rebuildMin(); update('col'); }
+};
+$('con').onchange = (e) => { S.con = e.target.checked; update('col'); };
+
+function addSeed(x, y) {
+  const k = S.step;
+  if (isAi(k)) { S.ai.pts[k].push({ x, y, label: aiRemove ? 0 : 1 }); draw(); decode(k).catch(aiFail); return; }
+  if (k === 1) { S.rim.push({ x, y }); update(); return; }
+  const s = seedAt(x, y); S.seeds.push(s); rebuildMin();
+  if (S.seeds.length === 1) { S.tol = otsu(S.min, S.plate); $('tol').value = S.tol; }   // first tap: automatic threshold
+  update('col');
+}
+
+// ---------- AI selection (SlimSAM through Transformers.js, runs in the browser) ----------
+const TJS_URL = window.COLONYAI_TJS_URL || 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1';
+const SAM_ID = 'Xenova/slimsam-77-uniform';
+let SAM = null, SAMdev = '', aiRemove = false, decoding = false, redecode = 0;
+
+function splashStatus(t) { const e = $('splashStatus'); if (e) e.textContent = t; }
+function aiStatus(t) { $('aiStatus').textContent = t; $('aiStatus').hidden = !t || !isAi(S.step); }
+function aiFail(err) {
+  console.warn(err);
+  const msg = String(err && err.message || err).slice(0, 160);
+  aiStatus(`The AI model failed: ${msg}. It needs internet and does not run inside the Claude preview. Use the other method.`);
+}
+function loadSam() {
+  if (SAM) return SAM;
+  SAM = (async () => {
+    aiStatus('Loading AI model…');
+    const T = await import(TJS_URL);
+    T.env.allowLocalModels = false;
+    const progress_callback = (p) => {
+      if (p.status === 'progress' && p.total > 1e6) {
+        aiStatus(`Loading AI model… ${Math.round(p.progress)}% (first time only)`);
+        splashStatus(`Preparing the AI model… ${Math.round(p.progress)}%`);
+      }
+    };
+    let model;
+    const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || navigator.maxTouchPoints > 1;
+    const dev = navigator.gpu && !mobile ? 'webgpu' : 'wasm';
+    SAMdev = dev;
+    try { model = await T.SamModel.from_pretrained(SAM_ID, { device: dev, progress_callback }); }
+    catch (e) {
+      if (dev === 'wasm') throw e;
+      model = await T.SamModel.from_pretrained(SAM_ID, { device: 'wasm', progress_callback });
+      SAMdev = 'wasm';
+    }
+    const processor = await T.AutoProcessor.from_pretrained(SAM_ID);
+    return { T, model, processor };
+  })();
+  SAM.catch(() => { SAM = null; });
+  return SAM;
+}
+async function embed() {
+  const { T, model, processor } = await loadSam();
+  if (S.ai.emb) return;
+  const token = S.ai.token;
+  aiStatus('Analyzing image…');
+  const rgb = new Uint8ClampedArray(S.N * 3);
+  for (let i = 0, j = 0; i < S.N; i++, j += 4) { rgb[i * 3] = S.rgb[j]; rgb[i * 3 + 1] = S.rgb[j + 1]; rgb[i * 3 + 2] = S.rgb[j + 2]; }
+  const inputs = await processor(new T.RawImage(rgb, S.W, S.H, 3));
+  const emb = await model.get_image_embeddings(inputs);
+  if (token !== S.ai.token) return;
+  S.ai.inputs = inputs; S.ai.emb = emb;
+  aiStatus(S.ai.pts[S.step].length ? '' : 'Ready. Tap to select.');
+}
+async function decode(k) {
+  if (decoding) { redecode = k; return; }
+  decoding = true;
+  try {
+    let step = k;
+    while (step) {
+      redecode = 0;
+      const pts = S.ai.pts[step].slice();
+      if (!pts.length) { S.ai.mask[step] = null; update(step === 2 ? 'col' : undefined); step = redecode; continue; }
+      await embed();
+      if (!S.ai.emb) { step = redecode; continue; }
+      const { T, model, processor } = await loadSam();
+      const token = S.ai.token, rs = S.ai.inputs.reshaped_input_sizes[0];
+      const input_points = new T.Tensor('float32', Float32Array.from(pts.flatMap((p) => [p.x / S.W * rs[1], p.y / S.H * rs[0]])), [1, 1, pts.length, 2]);
+      const input_labels = new T.Tensor('int64', BigInt64Array.from(pts.map((p) => BigInt(p.label))), [1, 1, pts.length]);
+      const t0 = performance.now();
+      const out = await model({ ...S.ai.emb, input_points, input_labels });
+      const masks = await processor.post_process_masks(out.pred_masks, S.ai.inputs.original_sizes, S.ai.inputs.reshaped_input_sizes);
+      if (token !== S.ai.token) { step = redecode; continue; }
+      const sc = out.iou_scores.data, md = masks[0].data, nm = Math.max(1, Math.round(md.length / S.N)), cov = [];
+      for (let j = 0; j < nm; j++) { let c = 0; for (let i = j * S.N, e = i + S.N; i < e; i++) c += md[i] ? 1 : 0; cov.push(c / S.N); }
+      let best = -1;
+      for (let j = 0; j < nm; j++) if (cov[j] > 0.002 && cov[j] < 0.99 && (best < 0 || sc[j] > sc[best])) best = j;
+      console.log('ColonyAI SAM', { step, device: SAMdev, scores: Array.from(sc), coverage: cov, best });
+      if (best < 0) {
+        S.ai.mask[step] = null; update(step === 2 ? 'col' : undefined);
+        aiStatus(`The model found nothing at that point (masks: ${cov.map((c) => Math.round(c * 100) + '%').join(', ')}; ${SAMdev}). Tap elsewhere, or use the other method.`);
+        step = redecode; continue;
+      }
+      const m = new Uint8Array(S.N), off = best * S.N;
+      for (let i = 0; i < S.N; i++) m[i] = md[off + i] ? 1 : 0;
+      fillHoles(m); dropSpecks(m);
+      S.ai.mask[step] = m;
+      aiStatus(`Selected (${SAMdev}, ${((performance.now() - t0) / 1000).toFixed(1)} s). Tap again to add parts.`);
+      update(step === 2 ? 'col' : undefined);
+      step = redecode;
+    }
+  } finally { decoding = false; }
+}
+$('aiSign').onclick = () => {
+  aiRemove = !aiRemove;
+  $('aiSign').setAttribute('aria-pressed', String(aiRemove));
+  $('aiSign').textContent = aiRemove ? 'Tap removes' : 'Tap adds';
+};
+
+// ---------- layout, zoom, pan, taps ----------
+function layout() {
+  if (!S.W) return;
+  const wrapW = vp.parentElement.clientWidth;
+  const maxH = Math.max(220, window.innerHeight * (window.innerWidth >= 900 ? 0.75 : 0.52));
+  const w = Math.min(wrapW, maxH * S.W / S.H), h = w * S.H / S.W;
+  vp.style.width = w + 'px'; vp.style.height = h + 'px';
+  stage.style.width = w + 'px'; stage.style.height = h + 'px';
+  applyView();
+}
+function applyView() {
+  const w = vp.clientWidth, h = vp.clientHeight;
+  tx = Math.min(0, Math.max(w - w * scale, tx)); ty = Math.min(0, Math.max(h - h * scale, ty));
+  stage.style.transform = `translate(${tx}px,${ty}px) scale(${scale})`;
+}
+function zoomAt(fc, px, py) {
+  if (px === undefined) { px = vp.clientWidth / 2; py = vp.clientHeight / 2; }
+  const s = Math.min(12, Math.max(1, scale * fc));
+  tx = px - (px - tx) * (s / scale); ty = py - (py - ty) * (s / scale); scale = s;
+  applyView(); draw();
+}
+function resetView() { scale = 1; tx = 0; ty = 0; applyView(); }
+vp.addEventListener('wheel', (e) => {
+  e.preventDefault(); const r = vp.getBoundingClientRect();
+  zoomAt(e.deltaY < 0 ? 1.2 : 1 / 1.2, e.clientX - r.left, e.clientY - r.top);
+}, { passive: false });
+
+const ptrs = new Map(); let gest = null, lastTap = null;
+vp.addEventListener('pointerdown', (e) => {
+  if (e.target.closest('button')) return;
+  vp.setPointerCapture(e.pointerId);
+  ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (ptrs.size === 1) gest = { x0: e.clientX, y0: e.clientY, tx0: tx, ty0: ty, moved: false, multi: false };
+  else if (ptrs.size === 2) {
+    const [a, b] = [...ptrs.values()];
+    gest.multi = true; gest.d = Math.hypot(a.x - b.x, a.y - b.y); gest.cx = (a.x + b.x) / 2; gest.cy = (a.y + b.y) / 2;
+  }
+});
+vp.addEventListener('pointermove', (e) => {
+  if (!ptrs.has(e.pointerId) || !gest) return;
+  ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (ptrs.size === 2) {
+    const [a, b] = [...ptrs.values()], r = vp.getBoundingClientRect();
+    const d = Math.hypot(a.x - b.x, a.y - b.y), cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
+    tx += cx - gest.cx; ty += cy - gest.cy;
+    zoomAt(d / gest.d, cx - r.left, cy - r.top);
+    gest.d = d; gest.cx = cx; gest.cy = cy; return;
+  }
+  if (Math.hypot(e.clientX - gest.x0, e.clientY - gest.y0) > 8) gest.moved = true;
+  if (gest.moved && !gest.multi && scale > 1) {
+    tx = gest.tx0 + e.clientX - gest.x0; ty = gest.ty0 + e.clientY - gest.y0; applyView();
+  }
+});
+function endPtr(e) {
+  if (!ptrs.has(e.pointerId)) return;
+  ptrs.delete(e.pointerId);
+  if (ptrs.size === 0 && gest) {
+    if (!gest.moved && !gest.multi && e.type === 'pointerup') {
+      const r = base.getBoundingClientRect();
+      const x = Math.floor((e.clientX - r.left) * S.W / r.width), y = Math.floor((e.clientY - r.top) * S.H / r.height);
+      const now = performance.now();
+      if (lastTap && now - lastTap.t < 300 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30) {
+        clearTimeout(lastTap.timer); lastTap = null; resetView(); draw();   // double tap: fit the image
+      } else {
+        const t = { t: now, x: e.clientX, y: e.clientY };
+        t.timer = setTimeout(() => { if (x >= 0 && y >= 0 && x < S.W && y < S.H) addSeed(x, y); }, 260);
+        lastTap = t;
+      }
+    }
+    gest = null;
+  }
+}
+vp.addEventListener('pointerup', endPtr);
+vp.addEventListener('pointercancel', endPtr);
+const ro = new ResizeObserver(() => layout()); ro.observe(vp.parentElement);
+
+$('outl').onclick = () => { outline = !outline; $('outl').setAttribute('aria-pressed', String(outline)); draw(); };
+const eye = $('eye');
+const hideOv = (v) => { showOv = !v; draw(); };
+eye.addEventListener('pointerdown', () => hideOv(true));
+['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => eye.addEventListener(ev, () => hideOv(false)));
+
+// ---------- results list ----------
+const KEY = 'colonyai-list';
+let list = [];
+try { list = JSON.parse(localStorage.getItem(KEY) || '[]'); } catch (err) { list = []; }
+const store = () => { try { localStorage.setItem(KEY, JSON.stringify(list)); } catch (err) { } };
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function renderList() {
+  $('savedSum').textContent = `Saved (${list.length})`;
+  $('list').innerHTML = list.map((r, i) => `<tr><td>${esc(r.name)}</td><td class="n">Ø ${r.eq_diam_mm.toFixed(1)} mm</td><td class="n">${r.pct.toFixed(1)}%</td><td class="n"><button data-d="${i}" aria-label="Delete">×</button></td></tr>`).join('');
+}
+function save() {
+  const m = measure();
+  if (!m || !S.colPx) return;
+  const now = new Date(), p = (n) => String(n).padStart(2, '0');
+  list.push({
+    name: S.name, plate_mm: S.dia, plate_diam_px: +(2 * S.circle.r).toFixed(1), colony_px: S.colPx,
+    colony_mm2: m.colMm2, pct: m.pct, eq_diam_mm: m.eqDia,
+    plate_method: S.mode[1], colony_method: S.mode[2], colony_threshold: isAi(2) ? '' : S.tol,
+    time: `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())} ${p(now.getHours())}:${p(now.getMinutes())}`
+  });
+  store(); renderList();
+  $('next').textContent = 'Saved'; setTimeout(() => { $('next').textContent = S.step === 1 ? 'Next' : 'Save'; }, 1200);
+}
+$('list').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-d]'); if (!b) return;
+  list.splice(+b.dataset.d, 1); store(); renderList();
+});
+$('clearList').onclick = () => { list = []; store(); renderList(); };
+$('copy').onclick = async () => {
+  const q = (s) => '"' + String(s).replace(/"/g, '""') + '"';
+  const csv = ['sample,plate_mm,plate_diam_px,colony_px,colony_mm2,plate_pct,eq_diam_mm,plate_method,colony_method,colony_threshold,time']
+    .concat(list.map((r) => [q(r.name), r.plate_mm, r.plate_diam_px, r.colony_px, r.colony_mm2.toFixed(2), r.pct.toFixed(3), r.eq_diam_mm.toFixed(2), r.plate_method, r.colony_method, r.colony_threshold, q(r.time)].join(','))).join('\n');
+  try { await navigator.clipboard.writeText(csv); $('copy').textContent = 'Copied'; }
+  catch (err) { $('copy').textContent = 'Copy not allowed here'; }
+  setTimeout(() => { $('copy').textContent = 'Copy CSV'; }, 1500);
+};
+renderList();
+
+// ---------- sample image (synthetic Petri dish with a fungal colony) ----------
+function sample() {
+  const c = document.createElement('canvas'); c.width = 900; c.height = 900;
+  const g = c.getContext('2d');
+  g.fillStyle = '#1d1e20'; g.fillRect(0, 0, 900, 900);
+  let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  // plate rim and agar
+  g.fillStyle = '#9fb0bb'; g.beginPath(); g.arc(450, 450, 420, 0, 7); g.fill();
+  const ag = g.createRadialGradient(430, 420, 60, 450, 450, 400);
+  ag.addColorStop(0, '#7f97a6'); ag.addColorStop(1, '#5f7786');
+  g.fillStyle = ag; g.beginPath(); g.arc(450, 450, 400, 0, 7); g.fill();
+  g.strokeStyle = 'rgba(230,240,245,.8)'; g.lineWidth = 5; g.beginPath(); g.arc(450, 450, 408, 0, 7); g.stroke();
+  // colony: irregular disc with a fibrous edge and a darker centre
+  const R = 235, n = 180, pts = [];
+  for (let i = 0; i < n; i++) { const t = i / n * 6.283; pts.push([450 + Math.cos(t) * R * (0.93 + 0.1 * Math.sin(3 * t + 1) + 0.05 * rnd()), 440 + Math.sin(t) * R * (0.95 + 0.06 * Math.cos(2 * t) + 0.05 * rnd())]); }
+  g.fillStyle = '#e9ecea'; g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); g.fill();
+  g.strokeStyle = 'rgba(235,238,236,.85)'; g.lineWidth = 1.2;
+  for (const [x, y] of pts) for (let k = 0; k < 3; k++) {
+    const a = Math.atan2(y - 440, x - 450) + (rnd() - 0.5) * 0.8, l = 8 + rnd() * 16;
+    g.beginPath(); g.moveTo(x - Math.cos(a) * 6, y - Math.sin(a) * 6); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke();
+  }
+  const cg = g.createRadialGradient(450, 440, 5, 450, 440, 140);
+  cg.addColorStop(0, 'rgba(180,165,150,.9)'); cg.addColorStop(1, 'rgba(225,225,222,0)');
+  g.fillStyle = cg; g.beginPath(); g.arc(450, 440, 140, 0, 7); g.fill();
+  g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 1;
+  for (let k = 0; k < 500; k++) { const a = rnd() * 6.283, d = rnd() * R * 0.85, x = 450 + Math.cos(a) * d, y = 440 + Math.sin(a) * d, b = rnd() * 6.283; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(b) * 10, y + Math.sin(b) * 10); g.stroke(); }
+  return c;
+}
+
+// splash: enter right away; the AI model downloads in the background meanwhile
+$('enter').onclick = () => { $('splash').classList.add('out'); setTimeout(() => { $('splash').hidden = true; }, 400); };
+loadSam().then(
+  () => { splashStatus('AI model ready'); if ((isAi(1) || isAi(2)) && !S.ai.emb) embed().catch(aiFail); },
+  () => splashStatus('AI model unavailable here; tap and color selection work')
+);
+
+// open mid-use on the sample: plate edge marked and the colony tapped
+setImage(sample(), 'sample-plate');
+[[450, 50], [850, 450], [450, 850], [50, 450]].forEach(([x, y]) => S.rim.push({ x, y }));
+computePlate();
+setStep(2);
+addSeed(560, 380);
+}
+</script>
+</body>
+</html>
