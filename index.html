@@ -408,7 +408,8 @@ function update(what) {
   pending = requestAnimationFrame(() => {
     pending = 0;
     if (what !== 'col') computePlate();
-    computeColony(); draw(); readout();
+    if (S.step === 2) computeColony();             // the plate step only needs the circle
+    draw(); readout();
   });
 }
 
@@ -438,8 +439,8 @@ function setStep(k) {
   readout(); draw();
 }
 $('s1').onclick = () => setStep(1);
-$('s2').onclick = () => setStep(2);
-$('next').onclick = () => { if (S.step === 1) setStep(2); else save(); };
+$('s2').onclick = () => { setStep(2); update('col'); };
+$('next').onclick = () => { if (S.step === 1) { setStep(2); update('col'); } else save(); };
 function setMode(ai) {
   const k = S.step;
   S.mode[k] = ai ? 'ai' : (k === 1 ? 'rim' : 'color');
@@ -657,11 +658,13 @@ function endPtr(e) {
       const x = Math.floor((e.clientX - r.left) * S.W / r.width), y = Math.floor((e.clientY - r.top) * S.H / r.height);
       const now = performance.now();
       if (lastTap && now - lastTap.t < 300 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30) {
-        clearTimeout(lastTap.timer); lastTap = null; resetView(); draw();   // double tap: fit the image
+        // double tap: undo the point the first tap added, and fit the image
+        if (lastTap.added) $('undo').onclick();
+        lastTap = null; resetView(); draw();
       } else {
-        const t = { t: now, x: e.clientX, y: e.clientY };
-        t.timer = setTimeout(() => { if (x >= 0 && y >= 0 && x < S.W && y < S.H) addSeed(x, y); }, 260);
-        lastTap = t;
+        const inside = x >= 0 && y >= 0 && x < S.W && y < S.H;
+        if (inside) addSeed(x, y);                   // a tap counts at once, with no waiting
+        lastTap = { t: now, x: e.clientX, y: e.clientY, added: inside };
       }
     }
     gest = null;
