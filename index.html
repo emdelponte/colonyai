@@ -168,6 +168,9 @@ const S = {
 };
 window.colonyai = S;   // read-only handle for debugging in the console
 try { const d = +localStorage.getItem('colonyai-dia'); if (d > 0) S.dia = d; } catch (err) { }
+// methods the user chose last time; they apply to the user's own photos, not to the sample
+let prefMode = { 1: 'rim', 2: 'color' };
+try { const m = JSON.parse(localStorage.getItem('colonyai-mode') || 'null'); if (m && m[1] && m[2]) prefMode = m; } catch (err) { }
 $('dia').value = S.dia;
 let scale = 1, tx = 0, ty = 0, showOv = true, outline = false;
 const isAi = (k) => (k === 1 ? S.mode[1] : S.mode[2]) === 'ai';
@@ -195,13 +198,15 @@ function setImage(src, name) {
   base.width = ov.width = W; base.height = ov.height = H;
   bctx.drawImage(src, 0, 0, W, H);
   const d = bctx.getImageData(0, 0, W, H).data;
-  Object.assign(S, { W, H, N: W * H, rgb: d, name: name || 'sample' });
+  Object.assign(S, { W, H, N: W * H, rgb: d, name: name || 'sample', isSample: name === 'sample-plate' });
+  S.mode = S.isSample ? { 1: 'rim', 2: 'color' } : { 1: prefMode[1], 2: prefMode[2] };
   [S.L, S.A, S.B] = toLab(d, S.N);
   S.rim = []; S.circle = null; S.plateAi = null; S.seeds = []; S.min = null;
   S.ai = { pts: { 1: [], 2: [] }, mask: { 1: null, 2: null }, inputs: null, emb: null, token: S.ai.token + 1 };
   S.plate = new Uint8Array(S.N); S.col = new Uint8Array(S.N); S.colPx = 0;
   layout(); resetView(); setStep(1); update();
-  if (isAi(1) || isAi(2)) embed().catch(aiFail);
+  // a user's photo with AI selected: start the slow analysis now, in the background
+  if ((isAi(1) || isAi(2)) && !S.isSample) embed().catch(aiFail);
 }
 
 async function loadFile(fl) {
@@ -444,6 +449,8 @@ $('next').onclick = () => { if (S.step === 1) { setStep(2); update('col'); } els
 function setMode(ai) {
   const k = S.step;
   S.mode[k] = ai ? 'ai' : (k === 1 ? 'rim' : 'color');
+  prefMode = { 1: S.mode[1], 2: S.mode[2] };
+  try { localStorage.setItem('colonyai-mode', JSON.stringify(prefMode)); } catch (err) { }
   setStep(k); update();
   if (ai) {
     if (!S.ai.emb) aiStatus(SAM ? 'Preparing…' : 'Loading AI model…', true);
@@ -750,7 +757,7 @@ function sample() {
 // splash: enter right away; the AI model downloads in the background meanwhile
 $('enter').onclick = () => { $('splash').classList.add('out'); setTimeout(() => { $('splash').hidden = true; }, 400); };
 loadSam().then(
-  () => { splashStatus('AI model ready'); if ((isAi(1) || isAi(2)) && !S.ai.emb) embed().catch(aiFail); },
+  () => { splashStatus('AI model ready'); if ((isAi(1) || isAi(2)) && !S.ai.emb && !S.isSample) embed().catch(aiFail); },
   () => splashStatus('AI model unavailable here; tap and color selection work')
 );
 
