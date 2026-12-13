@@ -78,6 +78,8 @@ h1 b{color:var(--leaf)}
 .mode button{border:0;border-radius:0;min-height:40px;font-size:15px;color:var(--mute);background:none}
 .mode button[aria-pressed=true]{background:var(--leaf);color:#fff;font-weight:600}
 #aiSign[aria-pressed=true]{border-color:#ff5a5a;color:#ff7a7a}
+#aiStatus.busy::before{content:"";display:inline-block;width:12px;height:12px;margin-right:8px;vertical-align:-1px;border:2px solid var(--mute);border-top-color:var(--leaf);border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
 .dia{display:flex;align-items:center;gap:10px;font-size:15px}
 .dia input{width:6em;min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:0 10px;font-size:16px}
 input[type=range]{width:100%;height:44px;accent-color:var(--leaf);margin:0}
@@ -442,7 +444,10 @@ function setMode(ai) {
   const k = S.step;
   S.mode[k] = ai ? 'ai' : (k === 1 ? 'rim' : 'color');
   setStep(k); update();
-  if (ai) embed().catch(aiFail);
+  if (ai) {
+    if (!S.ai.emb) aiStatus(SAM ? 'Preparing…' : 'Loading AI model…', true);
+    embed().catch(aiFail);
+  }
 }
 $('mA').onclick = () => setMode(false);
 $('mB').onclick = () => setMode(true);
@@ -479,7 +484,13 @@ const SAM_ID = 'Xenova/slimsam-77-uniform';
 let SAM = null, SAMdev = '', aiRemove = false, decoding = false, redecode = 0;
 
 function splashStatus(t) { const e = $('splashStatus'); if (e) e.textContent = t; }
-function aiStatus(t) { $('aiStatus').textContent = t; $('aiStatus').hidden = !t || !isAi(S.step); }
+function aiStatus(t, busy) {
+  const e = $('aiStatus');
+  e.textContent = t; e.classList.toggle('busy', !!busy);
+  e.hidden = !t || !isAi(S.step);
+}
+// wait until the browser has drawn the status line, so heavy work never starts on a stale screen
+const repaint = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 30)));
 function aiFail(err) {
   console.warn(err);
   const msg = String(err && err.message || err).slice(0, 160);
@@ -488,12 +499,14 @@ function aiFail(err) {
 function loadSam() {
   if (SAM) return SAM;
   SAM = (async () => {
-    aiStatus('Loading AI model…');
+    aiStatus('Loading AI model…', true);
     const T = await import(TJS_URL);
     T.env.allowLocalModels = false;
+    // run the WebAssembly model in a background worker, so the page stays responsive
+    try { T.env.backends.onnx.wasm.proxy = true; } catch (e) { }
     const progress_callback = (p) => {
       if (p.status === 'progress' && p.total > 1e6) {
-        aiStatus(`Loading AI model… ${Math.round(p.progress)}% (first time only)`);
+        aiStatus(`Loading AI model… ${Math.round(p.progress)}% (first time only)`, true);
         splashStatus(`Preparing the AI model… ${Math.round(p.progress)}%`);
       }
     };
@@ -501,12 +514,20 @@ function loadSam() {
     const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || navigator.maxTouchPoints > 1;
     const dev = navigator.gpu && !mobile ? 'webgpu' : 'wasm';
     SAMdev = dev;
-    try { model = await T.SamModel.from_pretrained(SAM_ID, { device: dev, progress_callback }); }
+    const load = (device) => T.SamModel.from_pretrained(SAM_ID, { device, progress_callback });
+    try { model = await load(dev); }
     catch (e) {
-      if (dev === 'wasm') throw e;
-      model = await T.SamModel.from_pretrained(SAM_ID, { device: 'wasm', progress_callback });
-      SAMdev = 'wasm';
+      console.warn('SAM load failed, retrying', e);
+      if (dev === 'wasm') {
+        // the background worker may be unavailable in this browser: run on the main thread instead
+        try { T.env.backends.onnx.wasm.proxy = false; } catch (e2) { }
+        model = await load('wasm');
+      } else {
+        model = await load('wasm');
+        SAMdev = 'wasm';
+      }
     }
+    if (SAMdev === 'wasm' && T.env.backends?.onnx?.wasm?.proxy) SAMdev = 'wasm, background';
     const processor = await T.AutoProcessor.from_pretrained(SAM_ID);
     return { T, model, processor };
   })();
@@ -517,14 +538,15 @@ async function embed() {
   const { T, model, processor } = await loadSam();
   if (S.ai.emb) return;
   const token = S.ai.token;
-  aiStatus('Analyzing image…');
+  aiStatus('Analyzing image… (once per photo; can take 10–30 s on a phone)', true);
+  await repaint();
   const rgb = new Uint8ClampedArray(S.N * 3);
   for (let i = 0, j = 0; i < S.N; i++, j += 4) { rgb[i * 3] = S.rgb[j]; rgb[i * 3 + 1] = S.rgb[j + 1]; rgb[i * 3 + 2] = S.rgb[j + 2]; }
   const inputs = await processor(new T.RawImage(rgb, S.W, S.H, 3));
   const emb = await model.get_image_embeddings(inputs);
   if (token !== S.ai.token) return;
   S.ai.inputs = inputs; S.ai.emb = emb;
-  aiStatus(S.ai.pts[S.step].length ? '' : 'Ready. Tap to select.');
+  aiStatus(S.ai.pts[S.step].length ? 'Selecting…' : 'Ready. Tap to select.', S.ai.pts[S.step].length > 0);
 }
 async function decode(k) {
   if (decoding) { redecode = k; return; }
@@ -538,6 +560,8 @@ async function decode(k) {
       await embed();
       if (!S.ai.emb) { step = redecode; continue; }
       const { T, model, processor } = await loadSam();
+      aiStatus('Selecting…', true);
+      await repaint();
       const token = S.ai.token, rs = S.ai.inputs.reshaped_input_sizes[0];
       const input_points = new T.Tensor('float32', Float32Array.from(pts.flatMap((p) => [p.x / S.W * rs[1], p.y / S.H * rs[0]])), [1, 1, pts.length, 2]);
       const input_labels = new T.Tensor('int64', BigInt64Array.from(pts.map((p) => BigInt(p.label))), [1, 1, pts.length]);
