@@ -1,0 +1,11 @@
+{
+  "name": "colonyai",
+  "private": true,
+  "description": "Fungal colony growth from a Petri dish photo, in the browser",
+  "scripts": {
+    "test": "node --test \"tests/*.test.cjs\""
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}
