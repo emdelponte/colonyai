@@ -3,11 +3,19 @@
 A minimal, phone-first web app to measure fungal colony growth from a photo of a Petri
 dish, a sibling of SeverityAI.
 
-1. **Plate:** enter the plate diameter (90 mm by default) and mark the plate, in one of
-   two ways:
+1. **Plate:** choose the plate diameter (60 or 90 mm, or type another; 90 mm by default)
+   and mark the plate, in one of three ways:
    - **Tap the edge:** tap 3 or more points on the plate edge; a circle is fitted by least
      squares. Use the edge whose diameter you entered (outer edge for the nominal plate
      size, inner edge for the agar area).
+   - **Background:** photograph the plate on a plain cloth of a contrasting color (blue
+     works well) and tap the cloth. Pixels close to the tapped color and connected to the
+     tap are background (tap more spots if the light is uneven; the slider sets the color
+     threshold, starting from an automatic Otsu value). The plate is the largest round
+     object left, and the circle is fitted by least squares to its outer boundary only (the
+     farthest point in each of 360 directions, with points off the circle, such as a
+     shadow, dropped). This also works with clear agar, where the cloth shows through the
+     plate: only the plate wall needs to stand out.
    - **AI (tap the plate):** a Segment Anything model (SlimSAM, `Xenova/slimsam-77-uniform`,
      through Transformers.js 3.8.1) selects the plate; its area gives the circle.
 2. **Colony:** tap the colony and slide the threshold until the pink covers it (color
