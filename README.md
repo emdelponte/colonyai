@@ -4,7 +4,7 @@ A minimal, phone-first web app to measure fungal colony growth from a photo of a
 dish, a sibling of SeverityAI.
 
 1. **Plate:** choose the plate diameter (60 or 90 mm, or type another; 90 mm by default)
-   and mark the plate, in one of three ways:
+   and mark the plate, in one of three ways (Background is the default for your own photos):
    - **Tap the edge:** tap 3 or more points on the plate edge; a circle is fitted by least
      squares. Use the edge whose diameter you entered (outer edge for the nominal plate
      size, inner edge for the agar area).
