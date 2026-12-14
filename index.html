@@ -117,9 +117,9 @@ td button{min-height:32px;padding:0 8px;border:0;background:none;color:var(--mut
     <button id="s2" aria-pressed="false">2 Colony</button>
   </div>
   <div class="mode" id="modeRow" role="group" aria-label="Selection method">
+    <button id="mC" aria-pressed="false">Background</button>
     <button id="mA" aria-pressed="true">Tap the edge</button>
     <button id="mB" aria-pressed="false">AI (tap it)</button>
-    <button id="mC" aria-pressed="false">Background</button>
   </div>
   <div class="dia" id="diaRow" role="group" aria-label="Plate diameter">Plate <span class="mode dsel"><button id="d60" aria-pressed="false">60 mm</button><button id="d90" aria-pressed="true">90 mm</button></span><label>or <input id="dia" type="number" inputmode="decimal" min="10" max="300" step="0.5" value="90" aria-label="Plate diameter in mm"> mm</label></div>
   <p class="ins" id="ins"></p>
@@ -171,7 +171,7 @@ const S = {
 window.colonyai = S;   // read-only handle for debugging in the console
 try { const d = +localStorage.getItem('colonyai-dia'); if (d > 0) S.dia = d; } catch (err) { }
 // methods the user chose last time; they apply to the user's own photos, not to the sample
-let prefMode = { 1: 'rim', 2: 'color' };
+let prefMode = { 1: 'bg', 2: 'color' };   // the background method is the fastest on a blue cloth
 try { const m = JSON.parse(localStorage.getItem('colonyai-mode') || 'null'); if (m && m[1] && m[2]) prefMode = m; } catch (err) { }
 $('dia').value = S.dia;
 function setDia(v, typed) {
