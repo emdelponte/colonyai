@@ -74,14 +74,15 @@ h1 b{color:var(--leaf)}
 .tabs button{min-height:36px;border:0;background:none;padding:0;color:var(--mute);border-bottom:2px solid transparent;border-radius:0}
 .tabs button[aria-pressed=true]{color:var(--ink);font-weight:600;border-bottom-color:var(--leaf)}
 .ins{font-size:17px;margin:0}
-.mode{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.mode{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;border:1px solid var(--line);border-radius:12px;overflow:hidden}
 .mode button{border:0;border-radius:0;min-height:40px;font-size:15px;color:var(--mute);background:none}
 .mode button[aria-pressed=true]{background:var(--leaf);color:#fff;font-weight:600}
 #aiSign[aria-pressed=true]{border-color:#ff5a5a;color:#ff7a7a}
 #aiStatus.busy::before{content:"";display:inline-block;width:12px;height:12px;margin-right:8px;vertical-align:-1px;border:2px solid var(--mute);border-top-color:var(--leaf);border-radius:50%;animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 .dia{display:flex;align-items:center;gap:10px;font-size:15px}
-.dia input{width:6em;min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:0 10px;font-size:16px}
+.dia .dsel{flex:0 0 auto}.dia .dsel button{padding:0 12px}
+.dia input{width:4.5em;min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:0 10px;font-size:16px}
 input[type=range]{width:100%;height:44px;accent-color:var(--leaf);margin:0}
 .row{display:flex;gap:8px}
 .row>button{flex:1}
@@ -118,8 +119,9 @@ td button{min-height:32px;padding:0 8px;border:0;background:none;color:var(--mut
   <div class="mode" id="modeRow" role="group" aria-label="Selection method">
     <button id="mA" aria-pressed="true">Tap the edge</button>
     <button id="mB" aria-pressed="false">AI (tap it)</button>
+    <button id="mC" aria-pressed="false">Background</button>
   </div>
-  <label class="dia" id="diaRow">Plate diameter <input id="dia" type="number" inputmode="decimal" min="10" max="300" step="0.5" value="90"> mm</label>
+  <div class="dia" id="diaRow" role="group" aria-label="Plate diameter">Plate <span class="mode dsel"><button id="d60" aria-pressed="false">60 mm</button><button id="d90" aria-pressed="true">90 mm</button></span><label>or <input id="dia" type="number" inputmode="decimal" min="10" max="300" step="0.5" value="90" aria-label="Plate diameter in mm"> mm</label></div>
   <p class="ins" id="ins"></p>
   <div class="row" id="aiRow" hidden>
     <button id="aiSign" aria-pressed="false">Tap adds</button>
@@ -135,7 +137,7 @@ td button{min-height:32px;padding:0 8px;border:0;background:none;color:var(--mut
     <div class="in">
       <button id="auto">Automatic threshold</button>
       <label class="check"><input id="con" type="checkbox" checked> Colony: only the patch I tap</label>
-      <p class="note">Plate: tap at least 3 points on the edge whose diameter you entered; more points give a better circle. Threshold <span id="tolv">15</span> (color distance in CIELAB, lightness weighted half). Pinch or scroll to zoom; double-tap to fit.</p>
+      <p class="note">Plate: tap at least 3 points on the edge whose diameter you entered; more points give a better circle. Or photograph the plate on a plain cloth of a contrasting color (blue works well), choose Background and tap the cloth: the plate's outer edge is found by color, also with clear agar, and the slider sets how close to the cloth color counts as background. Threshold <span id="tolv">15</span> (color distance in CIELAB, lightness weighted half). Pinch or scroll to zoom; double-tap to fit.</p>
     </div>
   </details>
   <details id="saved">
@@ -158,11 +160,11 @@ const bctx = base.getContext('2d', { willReadFrequently: true }), octx = ov.getC
 const MAXDIM = 1200;   // the AI model works at 1024 px, so larger images only slow things down
 
 // ---------- state ----------
-// step 1 = plate (mode 'rim' or 'ai'); step 2 = colony (mode 'color' or 'ai')
+// step 1 = plate (mode 'rim', 'bg' or 'ai'); step 2 = colony (mode 'color' or 'ai')
 const S = {
   W: 0, H: 0, N: 0, L: null, A: null, B: null, rgb: null, name: 'sample',
   step: 1, mode: { 1: 'rim', 2: 'color' }, dia: 90,
-  rim: [], circle: null, plate: null, plateAi: null,
+  rim: [], bg: [], bgMin: null, bgTol: 15, circle: null, plate: null, plateAi: null,
   seeds: [], tol: 15, min: null, con: true, col: null, colPx: 0,
   ai: { pts: { 1: [], 2: [] }, mask: { 1: null, 2: null }, inputs: null, emb: null, token: 0 }
 };
@@ -172,6 +174,14 @@ try { const d = +localStorage.getItem('colonyai-dia'); if (d > 0) S.dia = d; } c
 let prefMode = { 1: 'rim', 2: 'color' };
 try { const m = JSON.parse(localStorage.getItem('colonyai-mode') || 'null'); if (m && m[1] && m[2]) prefMode = m; } catch (err) { }
 $('dia').value = S.dia;
+function setDia(v, typed) {
+  S.dia = v; if (!typed) $('dia').value = v;
+  ['60', '90'].forEach((d) => $('d' + d).setAttribute('aria-pressed', String(v === +d)));
+  try { localStorage.setItem('colonyai-dia', String(v)); } catch (err) { }
+}
+$('d60').onclick = () => { setDia(60); readout(); };
+$('d90').onclick = () => { setDia(90); readout(); };
+setDia(S.dia);
 let scale = 1, tx = 0, ty = 0, showOv = true, outline = false;
 const isAi = (k) => (k === 1 ? S.mode[1] : S.mode[2]) === 'ai';
 
@@ -201,7 +211,7 @@ function setImage(src, name) {
   Object.assign(S, { W, H, N: W * H, rgb: d, name: name || 'sample', isSample: name === 'sample-plate' });
   S.mode = S.isSample ? { 1: 'rim', 2: 'color' } : { 1: prefMode[1], 2: prefMode[2] };
   [S.L, S.A, S.B] = toLab(d, S.N);
-  S.rim = []; S.circle = null; S.plateAi = null; S.seeds = []; S.min = null;
+  S.rim = []; S.bg = []; S.bgMin = null; S.circle = null; S.plateAi = null; S.seeds = []; S.min = null;
   S.ai = { pts: { 1: [], 2: [] }, mask: { 1: null, 2: null }, inputs: null, emb: null, token: S.ai.token + 1 };
   S.plate = new Uint8Array(S.N); S.col = new Uint8Array(S.N); S.colPx = 0;
   layout(); resetView(); setStep(1); update();
@@ -248,13 +258,93 @@ function circleFromMask(m) {
 }
 
 function computePlate() {
-  S.circle = isAi(1) ? (S.ai.mask[1] ? circleFromMask(S.ai.mask[1]) : null) : fitCircle(S.rim);
+  S.circle = isAi(1) ? (S.ai.mask[1] ? circleFromMask(S.ai.mask[1]) : null) : S.mode[1] === 'bg' ? circleFromBackground() : fitCircle(S.rim);
   const p = S.plate; p.fill(0);
   const c = S.circle; if (!c) return;
   const r2 = c.r * c.r;
   for (let y = Math.max(0, Math.floor(c.cy - c.r)); y <= Math.min(S.H - 1, Math.ceil(c.cy + c.r)); y++)
     for (let x = Math.max(0, Math.floor(c.cx - c.r)); x <= Math.min(S.W - 1, Math.ceil(c.cx + c.r)); x++)
       if ((x - c.cx) ** 2 + (y - c.cy) ** 2 <= r2) p[y * S.W + x] = 1;
+}
+
+
+// ---------- plate: tap the background (a plain, contrasting cloth such as blue) ----------
+// Pixels near the tapped colour(s) and connected to a tap are background; everything else is
+// foreground, and the plate is the largest round foreground object. With clear (transparent)
+// agar the background shows through the plate, so the interior may also count as background:
+// the circle is therefore fitted only to the OUTER boundary of the object (the farthest point
+// in each direction), which is the plate wall whether the interior is filled or not.
+function rebuildBg() {
+  if (!S.bg.length) { S.bgMin = null; return; }
+  const m = Float32Array.from(S.bg[0].dist);
+  for (let j = 1; j < S.bg.length; j++) { const d = S.bg[j].dist; for (let i = 0; i < S.N; i++) if (d[i] < m[i]) m[i] = d[i]; }
+  S.bgMin = m;
+}
+function dilate(m, k) {
+  const W = S.W, H = S.H, tmp = new Uint8Array(S.N), out = new Uint8Array(S.N);
+  for (let y = 0; y < H; y++) { let last = -1e9; for (let x = 0; x < W; x++) { if (m[y * W + x]) last = x; if (x - last <= k) tmp[y * W + x] = 1; }
+    last = 1e9; for (let x = W - 1; x >= 0; x--) { if (m[y * W + x]) last = x; if (last - x <= k) tmp[y * W + x] = 1; } }
+  for (let x = 0; x < W; x++) { let last = -1e9; for (let y = 0; y < H; y++) { if (tmp[y * W + x]) last = y; if (y - last <= k) out[y * W + x] = 1; }
+    last = 1e9; for (let y = H - 1; y >= 0; y--) { if (tmp[y * W + x]) last = y; if (last - y <= k) out[y * W + x] = 1; } }
+  return out;
+}
+function circleFromBackground() {
+  if (!S.bgMin) return null;
+  const W = S.W, H = S.H, N = S.N, t = S.bgTol, d = S.bgMin, cand = new Uint8Array(N);
+  for (let i = 0; i < N; i++) cand[i] = d[i] <= t ? 1 : 0;
+  const bg = flood(cand, S.bg.map((s) => s.y * W + s.x));
+  let fg = new Uint8Array(N);
+  for (let i = 0; i < N; i++) fg[i] = bg[i] ? 0 : 1;
+  dropSpecks(fg);
+  // close small gaps in a thin, faint plate wall so it stays one object
+  const k = Math.max(2, Math.round(Math.min(W, H) / 300));
+  fg = dilate(fg, k);
+  // components: keep the largest, roundest one, preferring objects that do not touch the border
+  const lab = new Int32Array(N), st = [];
+  let best = null, nc = 0;
+  for (let s0 = 0; s0 < N; s0++) {
+    if (!fg[s0] || lab[s0]) continue;
+    nc++; lab[s0] = nc; st.push(s0);
+    let x0 = W, x1 = 0, y0 = H, y1 = 0, n = 0;
+    while (st.length) {
+      const q = st.pop(), x = q % W, y = (q / W) | 0; n++;
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      if (x > 0 && fg[q - 1] && !lab[q - 1]) { lab[q - 1] = nc; st.push(q - 1); }
+      if (x < W - 1 && fg[q + 1] && !lab[q + 1]) { lab[q + 1] = nc; st.push(q + 1); }
+      if (q >= W && fg[q - W] && !lab[q - W]) { lab[q - W] = nc; st.push(q - W); }
+      if (q < N - W && fg[q + W] && !lab[q + W]) { lab[q + W] = nc; st.push(q + W); }
+    }
+    const w = x1 - x0 + 1, h = y1 - y0 + 1;
+    if (Math.min(w, h) < Math.min(W, H) * 0.1) continue;
+    const border = x0 === 0 || y0 === 0 || x1 === W - 1 || y1 === H - 1;
+    const score = w * h * Math.min(w, h) / Math.max(w, h) * (border ? 0.25 : 1);
+    if (!best || score > best.score) best = { id: nc, x0, x1, y0, y1, score };
+  }
+  if (!best) return null;
+  // farthest pixel from the box centre in each of 360 directions = the outer edge
+  const cx = (best.x0 + best.x1) / 2, cy = (best.y0 + best.y1) / 2, A = 360, far = new Float32Array(A).fill(-1), fx = new Float32Array(A), fy = new Float32Array(A);
+  for (let y = best.y0; y <= best.y1; y++) for (let x = best.x0; x <= best.x1; x++) {
+    const i = y * W + x;
+    if (lab[i] !== best.id) continue;
+    if (x > 0 && x < W - 1 && y > 0 && y < H - 1 && lab[i - 1] === best.id && lab[i + 1] === best.id && lab[i - W] === best.id && lab[i + W] === best.id) continue;
+    const dx = x - cx, dy = y - cy, r = dx * dx + dy * dy, a = Math.min(A - 1, Math.floor((Math.atan2(dy, dx) + Math.PI) / (2 * Math.PI) * A));
+    if (r > far[a]) { far[a] = r; fx[a] = x; fy[a] = y; }
+  }
+  let pts = [];
+  for (let a = 0; a < A; a++) if (far[a] >= 0) {
+    // leave out points on the image border: the plate may be cut off there
+    if (fx[a] <= 0 || fy[a] <= 0 || fx[a] >= W - 1 || fy[a] >= H - 1) continue;
+    pts.push({ x: fx[a], y: fy[a] });
+  }
+  let c = fitCircle(pts);
+  // drop points off the circle (a shadow, a label, a hand), then refit
+  for (let it = 0; c && it < 3; it++) {
+    const tol = Math.max(2, c.r * (it ? 0.015 : 0.03));
+    const keep = pts.filter((p) => Math.abs(Math.hypot(p.x - c.cx, p.y - c.cy) - c.r) <= tol);
+    if (keep.length < 20) break;
+    pts = keep; c = fitCircle(pts);
+  }
+  return c && c.r > k ? { cx: c.cx, cy: c.cy, r: c.r - k } : null;
 }
 
 // ---------- colony: color distance ----------
@@ -389,7 +479,7 @@ function draw() {
     octx.lineWidth = 2.5 * px; octx.strokeStyle = '#5fc27f'; octx.stroke();
   }
   const r = Math.max(4, 9 * px);
-  const marks = isAi(S.step) ? S.ai.pts[S.step] : (S.step === 1 ? S.rim : S.seeds);
+  const marks = isAi(S.step) ? S.ai.pts[S.step] : (S.step === 1 ? (S.mode[1] === 'bg' ? S.bg : S.rim) : S.seeds);
   for (const s of marks) {
     octx.beginPath(); octx.arc(s.x, s.y, r, 0, 7);
     octx.lineWidth = r / 3; octx.strokeStyle = s.label === 0 ? '#ff5a5a' : '#fff'; octx.stroke();
@@ -421,6 +511,7 @@ function update(what) {
 // ---------- steps ----------
 const INS = {
   rim: 'Tap 3 or more points on the plate edge.',
+  bg: 'Tap the background around the plate (e.g. a blue cloth). Tap more spots if it is uneven.',
   ai1: 'Tap the plate (the agar). Tap again to add missing parts.',
   color: 'Tap the colony. Slide until pink covers it.',
   ai2: 'Tap the colony. Tap again to add missing parts.'
@@ -429,16 +520,21 @@ function setStep(k) {
   S.step = k;
   ['s1', 's2'].forEach((id, i) => $(id).setAttribute('aria-pressed', String(i + 1 === k)));
   const ai = isAi(k);
-  $('mA').textContent = k === 1 ? 'Tap the edge' : 'By color';
-  $('mB').textContent = k === 1 ? 'AI (tap the plate)' : 'AI (tap the colony)';
+  $('mA').textContent = k === 1 ? 'Edge' : 'By color';
+  $('mB').textContent = k === 1 ? 'AI' : 'AI (tap the colony)';
   $('mA').setAttribute('aria-pressed', String(!ai));
   $('mB').setAttribute('aria-pressed', String(ai));
-  $('ins').textContent = k === 1 ? (ai ? INS.ai1 : INS.rim) : (ai ? INS.ai2 : INS.color);
+  const bgm = k === 1 && S.mode[1] === 'bg';
+  $('mC').hidden = k !== 1;
+  $('mA').setAttribute('aria-pressed', String(!ai && !bgm));
+  $('mC').setAttribute('aria-pressed', String(bgm));
+  $('ins').textContent = k === 1 ? (ai ? INS.ai1 : bgm ? INS.bg : INS.rim) : (ai ? INS.ai2 : INS.color);
   $('diaRow').hidden = k !== 1;
   $('aiRow').hidden = !ai;
   $('aiStatus').hidden = !ai || !$('aiStatus').textContent;
-  $('tol').hidden = k === 1 || ai;
-  $('tol').value = S.tol;
+  $('tol').hidden = (k === 1 && !bgm) || ai;
+  $('tol').value = bgm ? S.bgTol : S.tol;
+  $('tol').setAttribute('aria-label', bgm ? 'Background threshold' : 'Threshold');
   $('outl').hidden = k !== 2;
   $('next').textContent = k === 1 ? 'Next' : 'Save';
   readout(); draw();
@@ -446,9 +542,9 @@ function setStep(k) {
 $('s1').onclick = () => setStep(1);
 $('s2').onclick = () => { setStep(2); update('col'); };
 $('next').onclick = () => { if (S.step === 1) { setStep(2); update('col'); } else save(); };
-function setMode(ai) {
-  const k = S.step;
-  S.mode[k] = ai ? 'ai' : (k === 1 ? 'rim' : 'color');
+function setMode(mode) {
+  const k = S.step, ai = mode === 'ai';
+  S.mode[k] = ai ? 'ai' : (k === 1 ? (mode === 'bg' ? 'bg' : 'rim') : 'color');
   prefMode = { 1: S.mode[1], 2: S.mode[2] };
   try { localStorage.setItem('colonyai-mode', JSON.stringify(prefMode)); } catch (err) { }
   setStep(k); update();
@@ -457,29 +553,40 @@ function setMode(ai) {
     embed().catch(aiFail);
   }
 }
-$('mA').onclick = () => setMode(false);
-$('mB').onclick = () => setMode(true);
+$('mA').onclick = () => setMode('tap');
+$('mB').onclick = () => setMode('ai');
+$('mC').onclick = () => setMode('bg');
 
 $('dia').addEventListener('input', (e) => {
   const v = +e.target.value; if (!(v > 0)) return;
-  S.dia = v; try { localStorage.setItem('colonyai-dia', String(v)); } catch (err) { }
+  setDia(v, true);
   readout();
 });
-$('tol').addEventListener('input', (e) => { S.tol = +e.target.value; update('col'); });
+$('tol').addEventListener('input', (e) => {
+  if (S.step === 1 && S.mode[1] === 'bg') { S.bgTol = +e.target.value; update(); return; }
+  S.tol = +e.target.value; update('col');
+});
 $('auto').onclick = () => {
+  if (S.step === 1 && S.mode[1] === 'bg') { if (!S.bgMin) return; S.bgTol = otsu(S.bgMin); $('tol').value = S.bgTol; update(); return; }
   if (!S.min) return;
   S.tol = otsu(S.min, S.plate); $('tol').value = S.tol; update('col');
 };
 $('undo').onclick = () => {
   const k = S.step;
   if (isAi(k)) { S.ai.pts[k].pop(); decode(k).catch(aiFail); return; }
-  if (k === 1) { S.rim.pop(); update(); } else { S.seeds.pop(); rebuildMin(); update('col'); }
+  if (k === 1 && S.mode[1] === 'bg') { S.bg.pop(); rebuildBg(); update(); }
+  else if (k === 1) { S.rim.pop(); update(); } else { S.seeds.pop(); rebuildMin(); update('col'); }
 };
 $('con').onchange = (e) => { S.con = e.target.checked; update('col'); };
 
 function addSeed(x, y) {
   const k = S.step;
   if (isAi(k)) { S.ai.pts[k].push({ x, y, label: aiRemove ? 0 : 1 }); draw(); decode(k).catch(aiFail); return; }
+  if (k === 1 && S.mode[1] === 'bg') {
+    S.bg.push(seedAt(x, y)); rebuildBg();
+    if (S.bg.length === 1) { S.bgTol = otsu(S.bgMin); $('tol').value = S.bgTol; }   // first tap: automatic threshold
+    update(); return;
+  }
   if (k === 1) { S.rim.push({ x, y }); update(); return; }
   const s = seedAt(x, y); S.seeds.push(s); rebuildMin();
   if (S.seeds.length === 1) { S.tol = otsu(S.min, S.plate); $('tol').value = S.tol; }   // first tap: automatic threshold
