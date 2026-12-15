@@ -120,6 +120,15 @@ td button{min-height:32px;padding:0 8px;border:0;background:none;color:var(--mut
 .ec50{font:700 28px/1.1 "Space Grotesk",system-ui,sans-serif;color:var(--rust)}
 #sessBar{border:1px solid var(--leaf);border-radius:12px;padding:8px 10px;display:flex;flex-direction:column;gap:8px;font-size:15px}
 #sessBar .row>button{min-height:38px;font-size:14px}
+#ph{display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center;border:1px dashed var(--line);border-radius:16px;padding:22px 16px;color:var(--mute)}
+#ph svg{width:70px;height:70px;color:var(--leaf);opacity:.8}
+#ph strong{font-size:18px;color:var(--ink);max-width:24ch}
+#ph ol{text-align:left;margin:0;padding-left:20px;font-size:15px;display:flex;flex-direction:column;gap:8px;max-width:46ch}
+#ph ol b{color:var(--ink)}
+#ph .row{width:100%;max-width:320px}
+#ph .row>label.btn{flex:1}
+#ph #demo{min-height:38px;font-size:14px;border:0;background:none;color:var(--leaf);text-decoration:underline}
+#ph .note{max-width:44ch}
 .foot a{color:var(--mute)}
 #about{position:fixed;inset:0;z-index:60;background:var(--bg);overflow:auto;padding:24px max(16px,env(safe-area-inset-left,0px)) max(24px,env(safe-area-inset-bottom,0px))}
 #about .in{max-width:620px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
@@ -142,6 +151,21 @@ td button{min-height:32px;padding:0 8px;border:0;background:none;color:var(--mut
 </nav>
 <div class="main" id="measureView">
 <section aria-label="Image">
+  <div id="ph">
+    <svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="26" fill="none" stroke="currentColor" stroke-width="2.5" stroke-dasharray="5 6"/><circle cx="32" cy="32" r="11" fill="none" stroke="currentColor" stroke-width="2.5"/></svg>
+    <strong>Take a photo or upload an image of a plate</strong>
+    <ol>
+      <li>Photograph one plate from directly above, on a plain background that contrasts with it (a blue cloth works well).</li>
+      <li><b>Plate:</b> tap the background, or tap 3 points on the plate edge, and set the plate diameter.</li>
+      <li><b>Colony:</b> tap the colony and slide until the pink covers it. Read the area and the diameter.</li>
+    </ol>
+    <div class="row">
+      <label class="btn primary" for="cam">Take photo</label>
+      <label class="btn" for="file">Upload</label>
+    </div>
+    <button id="demo">See an example</button>
+    <p class="note">For a dose series and EC50, start an <b>EC50 session</b> in the tab above. Images never leave your phone.</p>
+  </div>
   <div id="vp"><div id="stage"><canvas id="base"></canvas><canvas id="ov"></canvas></div><button id="outl" aria-pressed="false" title="Show the colony as an outline">Outline colony</button><button id="eye" title="Hold to see the original">Hold: original</button></div>
   <div class="sev"><strong id="rPct">–</strong><span id="rMm"></span><small id="rPlate"></small></div>
 </section>
@@ -315,7 +339,7 @@ function setImage(src, name) {
   S.rim = []; S.bg = []; S.bgMin = null; S.circle = null; S.plateAi = null; S.seeds = []; S.min = null;
   S.ai = { pts: { 1: [], 2: [] }, mask: { 1: null, 2: null }, inputs: null, emb: null, token: S.ai.token + 1 };
   S.plate = new Uint8Array(S.N); S.col = new Uint8Array(S.N); S.colPx = 0;
-  layout(); resetView(); setStep(1); update();
+  layout(); resetView(); setStep(1); update(); emptyState();
   // a user's photo with AI selected: start the slow analysis now, in the background
   if ((isAi(1) || isAi(2)) && !S.isSample) embed().catch(aiFail);
 }
@@ -1014,7 +1038,7 @@ function summary(s) {
 function setView(ec) {
   $('vMeasure').setAttribute('aria-pressed', String(!ec)); $('vEc').setAttribute('aria-pressed', String(ec));
   $('measureView').hidden = ec; $('ecView').hidden = !ec;
-  if (ec) renderEc(); else { layout(); draw(); }
+  if (ec) renderEc(); else { emptyState(); layout(); draw(); }
   renderBar();
 }
 $('vMeasure').onclick = () => setView(false);
@@ -1142,6 +1166,28 @@ $('eCopy').onclick = async () => {
 window.colonyaiEc50 = { E, fitEc50, summary, ecCsv };
 renderBar();
 
+// ---------- empty state: no image yet ----------
+function emptyState() {
+  const none = !S.W;
+  $('ph').hidden = !none;
+  $('vp').hidden = none;
+  document.querySelector('.sev').hidden = none;
+  document.querySelector('.panel').hidden = none;
+}
+$('demo').onclick = () => {
+  const im = new Image();
+  im.onload = () => {
+    setImage(im, 'sample-plate');
+    S.mode[1] = 'bg';
+    S.bg.push(seedAt(12, 12)); rebuildBg();
+    S.bgTol = otsu(S.bgMin);
+    computePlate();
+    setStep(2);
+    addSeed(205, 225);
+  };
+  im.src = SAMPLE_JPG;
+};
+
 // ---------- about ----------
 const aboutBox = $('about');
 const showAbout = (on) => {
@@ -1161,19 +1207,8 @@ loadSam().then(
   () => splashStatus('AI model unavailable here; tap and color selection work')
 );
 
-// open mid-use on the sample: background tapped (plate found) and the colony tapped
-const sampleImg = new Image();
-sampleImg.onload = () => {
-  if (S.W) return;                                   // the user already opened a photo
-  setImage(sampleImg, 'sample-plate');
-  S.mode[1] = 'bg';
-  S.bg.push(seedAt(12, 12)); rebuildBg();
-  S.bgTol = otsu(S.bgMin);
-  computePlate();
-  setStep(2);
-  addSeed(205, 225);
-};
-sampleImg.src = SAMPLE_JPG;
+// the app opens empty, with the guide; the example photo loads only when asked for
+emptyState();
 }
 </script>
 </body>
