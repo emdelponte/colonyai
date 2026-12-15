@@ -23,7 +23,8 @@ dish, a sibling of SeverityAI.
    Otsu threshold), or tap it in AI mode. Holes inside the colony are filled and nothing
    outside the plate counts. Use **Outline colony** to check the edge.
 
-**EC50 session** (tab at the top): enter the isolate, the doses (with 0, the control), the
+**EC50 session** (tab at the top): enter the laboratory, rater and pathogen (kept for the
+next session, so multi-lab CSVs can be merged), the isolate, the doses (with 0, the control), the
 unit, replicates per dose, the response (diameter or area) and the plug diameter, then
 photograph each dose and its replicates in sequence. Each Save goes to the current dose and
 replicate and the app moves to the next; **No growth** records a plate with nothing beyond the
