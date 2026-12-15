@@ -185,8 +185,16 @@ td button{min-height:32px;padding:0 8px;border:0;background:none;color:var(--mut
     <h2>New EC50 session</h2>
     <p class="note">Photograph each dose and its replicate plates in sequence. The colony of every plate is saved under its dose, and the EC50 of the isolate is estimated from growth relative to dose 0.</p>
     <div class="grid2">
+      <label class="fld">Laboratory<input id="eLab" autocomplete="off" placeholder="e.g. UFV-LEP"></label>
+      <label class="fld">Rater<input id="eRater" autocomplete="off" placeholder="name or code"></label>
+    </div>
+    <div class="grid2">
+      <label class="fld">Pathogen<input id="ePath" autocomplete="off" placeholder="e.g. Fusarium sp."></label>
       <label class="fld">Isolate<input id="eIso" autocomplete="off" placeholder="e.g. FG-12"></label>
+    </div>
+    <div class="grid2">
       <label class="fld">Fungicide (optional)<input id="eFung" autocomplete="off"></label>
+      <span></span>
     </div>
     <label class="fld">Doses (include 0, the control)<input id="eDoses" inputmode="decimal" value="0 0.01 0.1 1 10"></label>
     <div class="grid2">
@@ -202,6 +210,7 @@ td button{min-height:32px;padding:0 8px;border:0;background:none;color:var(--mut
   </div>
   <div id="ecRun" class="card" hidden>
     <h2 id="eTitle"></h2>
+    <div class="note" id="eWho"></div>
     <div class="now" id="eNow"></div>
     <div class="row">
       <label class="btn primary" for="cam">Take photo</label>
@@ -1001,10 +1010,11 @@ function renderEc() {
   $('eListSum').textContent = `Sessions (${E.sessions.length})`;
   $('eSessions').innerHTML = E.sessions.map((x) => {
     const f = summary(x).fit;
-    return `<tr><td><button data-open="${x.id}" style="border:0;background:none;color:var(--ink);padding:0;min-height:32px">${esc(x.isolate)}${x.fungicide ? ' · ' + esc(x.fungicide) : ''}</button></td><td class="n">${x.rows.length}/${x.doses.length * x.reps}</td><td class="n">EC50 ${f ? fnum(f.ec50, 3) + ' ' + esc(x.unit) : '–'}</td></tr>`;
+    return `<tr><td><button data-open="${x.id}" style="border:0;background:none;color:var(--ink);padding:0;min-height:32px">${esc([x.isolate, x.pathogen, x.lab, x.rater].filter(Boolean).join(' · '))}</button></td><td class="n">${x.rows.length}/${x.doses.length * x.reps}</td><td class="n">EC50 ${f ? fnum(f.ec50, 3) + ' ' + esc(x.unit) : '–'}</td></tr>`;
   }).join('');
   if (!s) return;
-  $('eTitle').textContent = s.isolate + (s.fungicide ? ' · ' + s.fungicide : '');
+  $('eTitle').textContent = [s.isolate, s.pathogen, s.fungicide].filter(Boolean).join(' · ');
+  $('eWho').textContent = [s.lab, s.rater].filter(Boolean).join(' · ');
   $('eNow').innerHTML = s.cur ? `Next: dose <b>${fdose(s.doses[s.cur.i])}</b> ${esc(s.unit)}, rep <b>${s.cur.r}</b> of ${s.reps}` : 'All plates done. Tap a cell to retake one.';
   $('eRespTxt').textContent = s.resp === 'area' ? `colony area minus the plug (${s.plug} mm)` : `colony diameter (equivalent, from the area) minus the plug (${s.plug} mm)`;
   $('eRespH').textContent = s.resp === 'area' ? 'Net area mm²' : 'Net Ø mm';
@@ -1027,15 +1037,15 @@ $('eStart').onclick = () => {
   const doses = parseDoses($('eDoses').value), reps = Math.round(+$('eReps').value), iso = $('eIso').value.trim(), err = $('eErr');
   const bad = !iso ? 'Enter the isolate.' : doses.length < 3 ? 'Enter at least 3 doses.' : !doses.includes(0) ? 'Include dose 0 (the control).' : !(reps >= 1 && reps <= 20) ? 'Replicates: 1 to 20.' : '';
   err.hidden = !bad; err.textContent = bad; if (bad) return;
-  const s = { id: Date.now().toString(36), isolate: iso, fungicide: $('eFung').value.trim(), unit: $('eUnit').value.trim() || 'µg/mL', doses, reps,
+  const s = { id: Date.now().toString(36), lab: $('eLab').value.trim(), rater: $('eRater').value.trim(), pathogen: $('ePath').value.trim(), isolate: iso, fungicide: $('eFung').value.trim(), unit: $('eUnit').value.trim() || 'µg/mL', doses, reps,
     resp: $('eResp').value, plug: Math.max(0, +$('ePlug').value || 0), rows: [], cur: { i: 0, r: 1 }, created: new Date().toISOString() };
   E.sessions.unshift(s); E.active = s.id; E.paused = false; eStore();
-  try { localStorage.setItem('colonyai-ec50-last', JSON.stringify({ fung: s.fungicide, doses: $('eDoses').value, unit: s.unit, reps, resp: s.resp, plug: s.plug })); } catch (err2) { }
+  try { localStorage.setItem('colonyai-ec50-last', JSON.stringify({ lab: s.lab, rater: s.rater, path: s.pathogen, fung: s.fungicide, doses: $('eDoses').value, unit: s.unit, reps, resp: s.resp, plug: s.plug })); } catch (err2) { }
   renderEc(); renderBar();
 };
 try {
   const l = JSON.parse(localStorage.getItem('colonyai-ec50-last') || 'null');
-  if (l) { $('eFung').value = l.fung || ''; $('eDoses').value = l.doses; $('eUnit').value = l.unit; $('eReps').value = l.reps; $('eResp').value = l.resp; $('ePlug').value = l.plug; }
+  if (l) { $('eLab').value = l.lab || ''; $('eRater').value = l.rater || ''; $('ePath').value = l.path || ''; $('eFung').value = l.fung || ''; $('eDoses').value = l.doses; $('eUnit').value = l.unit; $('eReps').value = l.reps; $('eResp').value = l.resp; $('ePlug').value = l.plug; }
 } catch (err) { }
 $('eCells').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-i]'), s = sess(); if (!b || !s) return;
@@ -1079,20 +1089,21 @@ $('sessPause').onclick = () => { E.paused = true; eStore(); renderBar(); };
 ['file', 'cam'].forEach((id) => $(id).addEventListener('change', () => { if (sess() && sess().cur && !$('ecView').hidden) { E.paused = false; setView(false); } }));
 function ecCsv(s) {
   const q = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
-  const out = ['isolate,fungicide,unit,dose,rep,plug_mm,eq_diam_mm,net_diam_mm,area_mm2,net_area_mm2,no_growth,plate_mm,photo,seconds,time'];
+  const id = [q(s.lab), q(s.rater), q(s.pathogen), q(s.isolate), q(s.fungicide)].join(',');
+  const out = ['lab,rater,pathogen,isolate,fungicide,unit,dose,rep,plug_mm,eq_diam_mm,net_diam_mm,area_mm2,net_area_mm2,no_growth,plate_mm,photo,seconds,time'];
   const net = (r) => ({ d: Math.max(0, r.eq_diam_mm - s.plug), a: Math.max(0, r.area_mm2 - Math.PI * (s.plug / 2) ** 2) });
   for (const r of [...s.rows].sort((a, b) => a.di - b.di || a.rep - b.rep)) {
     const n = net(r);
-    out.push([q(s.isolate), q(s.fungicide), q(s.unit), r.dose, r.rep, s.plug, r.eq_diam_mm.toFixed(2), n.d.toFixed(2), r.area_mm2.toFixed(2), n.a.toFixed(2), r.no_growth ? 1 : 0, r.plate_mm, q(r.photo), r.seconds ?? '', q(r.time)].join(','));
+    out.push([id, q(s.unit), r.dose, r.rep, s.plug, r.eq_diam_mm.toFixed(2), n.d.toFixed(2), r.area_mm2.toFixed(2), n.a.toFixed(2), r.no_growth ? 1 : 0, r.plate_mm, q(r.photo), r.seconds ?? '', q(r.time)].join(','));
   }
   const sm = summary(s), f = sm.fit;
-  out.push('', `dose,n,mean_net_${s.resp === 'area' ? 'area_mm2' : 'diam_mm'},sd,relative_growth_pct,pic_pct`);
-  for (const d of sm.by) out.push([d.dose, d.n, d.mean == null ? '' : d.mean.toFixed(3), d.sd == null ? '' : d.sd.toFixed(3), d.rg == null ? '' : (100 * d.rg).toFixed(2), d.pic == null ? '' : d.pic.toFixed(2)].join(','));
+  out.push('', `lab,rater,pathogen,isolate,fungicide,dose,n,mean_net_${s.resp === 'area' ? 'area_mm2' : 'diam_mm'},sd,relative_growth_pct,pic_pct`);
+  for (const d of sm.by) out.push([id, d.dose, d.n, d.mean == null ? '' : d.mean.toFixed(3), d.sd == null ? '' : d.sd.toFixed(3), d.rg == null ? '' : (100 * d.rg).toFixed(2), d.pic == null ? '' : d.pic.toFixed(2)].join(','));
   const ts = s.rows.map((r) => r.seconds).filter((v) => v != null);
-  out.push('', 'plates_timed,total_seconds,mean_seconds_per_plate');
-  out.push([ts.length, ts.length ? ts.reduce((a, b) => a + b, 0).toFixed(1) : '', ts.length ? (ts.reduce((a, b) => a + b, 0) / ts.length).toFixed(1) : ''].join(','));
-  out.push('', 'ec50,unit,slope,r2,n_plates,response,model');
-  out.push([f ? f.ec50.toPrecision(5) : '', q(s.unit), f ? f.slope.toFixed(4) : '', f && f.r2 != null ? f.r2.toFixed(4) : '', f ? f.n : '', s.resp === 'area' ? 'net area' : 'net diameter', q('rg = 1/(1+(dose/EC50)^slope), upper limit = control mean')].join(','));
+  out.push('', 'lab,rater,pathogen,isolate,fungicide,plates_timed,total_seconds,mean_seconds_per_plate');
+  out.push([id, ts.length, ts.length ? ts.reduce((a, b) => a + b, 0).toFixed(1) : '', ts.length ? (ts.reduce((a, b) => a + b, 0) / ts.length).toFixed(1) : ''].join(','));
+  out.push('', 'lab,rater,pathogen,isolate,fungicide,ec50,unit,slope,r2,n_plates,response,model');
+  out.push([id, f ? f.ec50.toPrecision(5) : '', q(s.unit), f ? f.slope.toFixed(4) : '', f && f.r2 != null ? f.r2.toFixed(4) : '', f ? f.n : '', s.resp === 'area' ? 'net area' : 'net diameter', q('rg = 1/(1+(dose/EC50)^slope), upper limit = control mean')].join(','));
   return out.join('\n') + '\n';
 }
 $('eCsv').onclick = () => {
