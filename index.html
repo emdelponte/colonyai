@@ -1174,17 +1174,10 @@ function emptyState() {
   document.querySelector('.sev').hidden = none;
   document.querySelector('.panel').hidden = none;
 }
+// the example photo opens unmarked, at step 1, so the user can practise on it
 $('demo').onclick = () => {
   const im = new Image();
-  im.onload = () => {
-    setImage(im, 'sample-plate');
-    S.mode[1] = 'bg';
-    S.bg.push(seedAt(12, 12)); rebuildBg();
-    S.bgTol = otsu(S.bgMin);
-    computePlate();
-    setStep(2);
-    addSeed(205, 225);
-  };
+  im.onload = () => setImage(im, 'sample-plate');
   im.src = SAMPLE_JPG;
 };
 

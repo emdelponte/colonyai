@@ -5,7 +5,7 @@ dish, a sibling of SeverityAI.
 
 The app opens empty, with a short guide (photograph one plate from above on a plain
 contrasting background, mark the plate, tap the colony) and a **See an example** link that
-loads a real plate photo already measured.
+loads a real plate photo, unmarked, to practise on.
 
 1. **Plate:** choose the plate diameter (60 or 90 mm, or type another; 90 mm by default)
    and mark the plate, in one of three ways (Background is the default for your own photos):
