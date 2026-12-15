@@ -32,7 +32,11 @@ minus the plug (or its area minus the plug area). Per dose: mean, SD, growth rel
 0 and PIC. EC50: log-logistic curve, rg = 1 / (1 + (dose / EC50)^slope) with the upper limit at
 the control mean, started from the linearized fit and refined by least squares on every
 replicate above dose 0; an EC50 outside the doses tested is flagged as extrapolated. Sessions
-stay in the browser; each downloads as a CSV (plates, dose summary, EC50).
+stay in the browser; each downloads as a CSV (plates, dose summary, time, EC50).
+
+**Stopwatch:** every saved plate records the seconds from the photo arriving (taken or
+uploaded) to Save (`seconds` column in both CSVs); a session also shows its total and mean
+time per plate. Useful to compare with manual measurement.
 
 Results:
 
@@ -48,7 +52,7 @@ Everything runs in the browser: images are never uploaded anywhere. The AI model
 MB) downloads from Hugging Face on first use, starting in the background while the splash
 screen is shown. Saved measurements stay in the browser and can be copied as CSV (sample,
 plate_mm, plate_diam_px, colony_px, colony_mm2, plate_pct, eq_diam_mm, plate_method,
-colony_method, colony_threshold, time).
+colony_method, colony_threshold, seconds, time).
 
 The app is a single file, `index.html`, and can be served by any static host (Netlify,
 GitHub Pages).
