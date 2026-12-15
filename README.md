@@ -58,4 +58,8 @@ colony_method, colony_threshold, seconds, time).
 The app is a single file, `index.html`, and can be served by any static host (Netlify,
 GitHub Pages).
 
+An **About the app** page (link in the footer) states what the app uses, that it is an
+experimental project of the lab, that it is free to use with no warranty because it has not
+been validated yet, and gives the contact address.
+
 Plant Disease Epidemiology Lab - Departamento de Fitopatologia - IDATA - UFV
