@@ -23,6 +23,17 @@ dish, a sibling of SeverityAI.
    Otsu threshold), or tap it in AI mode. Holes inside the colony are filled and nothing
    outside the plate counts. Use **Outline colony** to check the edge.
 
+**EC50 session** (tab at the top): enter the isolate, the doses (with 0, the control), the
+unit, replicates per dose, the response (diameter or area) and the plug diameter, then
+photograph each dose and its replicates in sequence. Each Save goes to the current dose and
+replicate and the app moves to the next; **No growth** records a plate with nothing beyond the
+plug; tapping a cell retakes that plate. The response is the colony's equivalent diameter
+minus the plug (or its area minus the plug area). Per dose: mean, SD, growth relative to dose
+0 and PIC. EC50: log-logistic curve, rg = 1 / (1 + (dose / EC50)^slope) with the upper limit at
+the control mean, started from the linearized fit and refined by least squares on every
+replicate above dose 0; an EC50 outside the doses tested is flagged as extrapolated. Sessions
+stay in the browser; each downloads as a CSV (plates, dose summary, EC50).
+
 Results:
 
 - mm per pixel = plate diameter (mm) ÷ fitted plate diameter (px)
