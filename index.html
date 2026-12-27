@@ -837,6 +837,31 @@ async function analyze(ai) {
   S.ai.inputs = inputs; S.ai.emb = emb;
   aiStatus(S.ai.pts[S.step].length ? 'Selecting…' : 'Ready. Tap to select.', S.ai.pts[S.step].length > 0);
 }
+// A tap on the plate also hits the colony, and the model proposes both. The plate is the larger round
+// object, so prefer that over the model's own favourite; null when no proposal looks like a plate.
+function pickPlate(md, sc, nm) {
+  const W = S.W, H = S.H, N = S.N, round = [];
+  for (let j = 0; j < nm; j++) {
+    const m = new Uint8Array(N);
+    for (let i = 0, o = j * N; i < N; i++) m[i] = md[o + i] ? 1 : 0;
+    fillHoles(m); dropSpecks(m);
+    const c = circleFromMask(m);
+    if (!c) continue;
+    let area = 0, inside = 0, edge = 0;
+    for (let i = 0; i < N; i++) if (m[i]) {
+      const x = i % W, y = (i / W) | 0;
+      area++;
+      if ((x - c.cx) ** 2 + (y - c.cy) ** 2 <= c.r * c.r) inside++;
+      if (x === 0 || y === 0 || x === W - 1 || y === H - 1) edge++;
+    }
+    // round: nearly all of it fits in the circle of equal area; the background instead runs along the photo's edges
+    if (area > 0.002 * N && inside > 0.93 * area && edge < 0.25 * 2 * (W + H)) round.push({ m, area, score: sc[j] });
+  }
+  if (!round.length) return null;
+  const big = Math.max(...round.map((q) => q.area));
+  // near-equal sizes are the same object: take the one the model trusts most
+  return round.filter((q) => q.area > 0.9 * big).reduce((a, b) => (b.score > a.score ? b : a)).m;
+}
 async function decode(k) {
   if (decoding) { redecode = k; return; }
   decoding = true;
@@ -863,14 +888,18 @@ async function decode(k) {
       let best = -1;
       for (let j = 0; j < nm; j++) if (cov[j] > 0.002 && cov[j] < 0.99 && (best < 0 || sc[j] > sc[best])) best = j;
       console.log('ColonyAI SAM', { step, device: SAMdev, scores: Array.from(sc), coverage: cov, best });
-      if (best < 0) {
+      const plate = step === 1 ? pickPlate(md, sc, nm) : null;
+      if (best < 0 && !plate) {
         S.ai.mask[step] = null; update(step === 2 ? 'col' : undefined);
         aiStatus(`The model found nothing at that point (masks: ${cov.map((c) => Math.round(c * 100) + '%').join(', ')}; ${SAMdev}). Tap elsewhere, or use the other method.`);
         step = redecode; continue;
       }
-      const m = new Uint8Array(S.N), off = best * S.N;
-      for (let i = 0; i < S.N; i++) m[i] = md[off + i] ? 1 : 0;
-      fillHoles(m); dropSpecks(m);
+      let m = plate;
+      if (!m) {
+        m = new Uint8Array(S.N);
+        for (let i = 0, off = best * S.N; i < S.N; i++) m[i] = md[off + i] ? 1 : 0;
+        fillHoles(m); dropSpecks(m);
+      }
       S.ai.mask[step] = m;
       aiStatus(`Selected (${SAMdev}, ${((performance.now() - t0) / 1000).toFixed(1)} s). Tap again to add parts.`);
       update(step === 2 ? 'col' : undefined);
