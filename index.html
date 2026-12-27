@@ -95,7 +95,7 @@ table{width:100%;border-collapse:collapse;font-size:15px;color:var(--ink)}
 td{padding:6px 2px;border-bottom:1px solid var(--line)}
 td.n{text-align:right;font-variant-numeric:tabular-nums}
 td button{min-height:32px;padding:0 8px;border:0;background:none;color:var(--mute)}
-.note{font-size:13px;color:var(--mute);margin:0}
+.note{font-size:13px;color:var(--mute);margin:0;overflow-wrap:anywhere}
 [hidden]{display:none!important}
 .views{display:grid;grid-template-columns:1fr 1fr;margin:0 16px 10px;border:1px solid var(--line);border-radius:12px;overflow:hidden}
 .views button{border:0;border-radius:0;min-height:40px;font-size:15px;color:var(--mute);background:none}
@@ -723,7 +723,10 @@ function addSeed(x, y) {
 }
 
 // ---------- AI selection (SlimSAM through Transformers.js, runs in the browser) ----------
-const TJS_URL = window.COLONYAI_TJS_URL || 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1';
+// The library is served with the app; the CDN is only a fallback (for example when index.html is opened alone).
+const TJS_BASES = [new URL('vendor/transformers-3.8.1/', document.baseURI).href,
+  'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/dist/'];
+const ORT_FILES = ['ort-wasm-simd-threaded.jsep.mjs', 'ort-wasm-simd-threaded.jsep.wasm'];
 const SAM_ID = 'Xenova/slimsam-77-uniform';
 let SAM = null, SAMdev = '', aiRemove = false, decoding = false, redecode = 0;
 
@@ -740,12 +743,47 @@ function aiFail(err) {
   const msg = String(err && err.message || err).slice(0, 160);
   aiStatus(`The AI model failed: ${msg}. It needs internet and does not run inside the Claude preview. Use the other method.`);
 }
+const isNetworkError = (e) => /fetch|network|load failed|importing a module/i.test(String(e && e.message || e));
+// phones drop connections: try a download up to three times before giving up
+async function retry(fn) {
+  for (let n = 0; ; n++) {
+    try { return await fn(n); }
+    catch (e) {
+      if (n === 2 || !isNetworkError(e)) throw e;
+      console.warn('Download failed, trying again', e);
+      await new Promise((r) => setTimeout(r, 1000 * (n + 1)));
+    }
+  }
+}
+async function importLibrary() {
+  let err;
+  for (const base of TJS_BASES) {
+    try {
+      // some browsers remember a failed import, so each new attempt uses a new address
+      const T = await retry((n) => import(`${base}transformers.min.js${n ? `?retry=${n}` : ''}`));
+      // ONNX Runtime cannot recover from a failed download of its own files: get them into the cache first
+      for (const f of ORT_FILES) {
+        await retry(async () => {
+          const res = await fetch(base + f);
+          if (!res.ok) throw new Error(`Failed to fetch ${f} (${res.status})`);
+          await res.arrayBuffer();
+        });
+      }
+      T.env.backends.onnx.wasm.wasmPaths = base;
+      return T;
+    } catch (e) { console.warn('AI library unavailable at', base, e); err = err || e; }
+  }
+  throw err;
+}
+
 function loadSam() {
   if (SAM) return SAM;
   SAM = (async () => {
     aiStatus('Loading AI model…', true);
-    const T = await import(TJS_URL);
+    const T = await importLibrary();
     T.env.allowLocalModels = false;
+    // up to 4 processor threads (the default would use only half of the processors)
+    try { if (self.crossOriginIsolated) T.env.backends.onnx.wasm.numThreads = Math.min(4, navigator.hardwareConcurrency || 1); } catch (e) { }
     // run the WebAssembly model in a background worker, so the page stays responsive
     try { T.env.backends.onnx.wasm.proxy = true; } catch (e) { }
     const progress_callback = (p) => {
@@ -758,9 +796,10 @@ function loadSam() {
     const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || navigator.maxTouchPoints > 1;
     const dev = navigator.gpu && !mobile ? 'webgpu' : 'wasm';
     SAMdev = dev;
-    const load = (device) => T.SamModel.from_pretrained(SAM_ID, { device, progress_callback });
+    const load = (device) => retry(() => T.SamModel.from_pretrained(SAM_ID, { device, progress_callback }));
     try { model = await load(dev); }
     catch (e) {
+      if (dev === 'wasm' && isNetworkError(e)) throw e;
       console.warn('SAM load failed, retrying', e);
       if (dev === 'wasm') {
         // the background worker may be unavailable in this browser: run on the main thread instead
@@ -772,25 +811,56 @@ function loadSam() {
       }
     }
     if (SAMdev === 'wasm' && T.env.backends?.onnx?.wasm?.proxy) SAMdev = 'wasm, background';
-    const processor = await T.AutoProcessor.from_pretrained(SAM_ID);
+    const processor = await retry(() => T.AutoProcessor.from_pretrained(SAM_ID));
     return { T, model, processor };
   })();
   SAM.catch(() => { SAM = null; });
   return SAM;
 }
-async function embed() {
+// Every caller shares the same run: a second analysis of the photo would only make all of them wait longer.
+function embed() {
+  const ai = S.ai;
+  if (!ai.job) { ai.job = analyze(ai); ai.job.catch(() => { ai.job = null; }); }
+  return ai.job;
+}
+async function analyze(ai) {
   const { T, model, processor } = await loadSam();
-  if (S.ai.emb) return;
-  const token = S.ai.token;
+  if (ai !== S.ai) return;                      // a new image was loaded meanwhile
   aiStatus('Analyzing image… (once per photo; can take 10–30 s on a phone)', true);
   await repaint();
   const rgb = new Uint8ClampedArray(S.N * 3);
   for (let i = 0, j = 0; i < S.N; i++, j += 4) { rgb[i * 3] = S.rgb[j]; rgb[i * 3 + 1] = S.rgb[j + 1]; rgb[i * 3 + 2] = S.rgb[j + 2]; }
   const inputs = await processor(new T.RawImage(rgb, S.W, S.H, 3));
+  if (ai !== S.ai) return;
   const emb = await model.get_image_embeddings(inputs);
-  if (token !== S.ai.token) return;
+  if (ai !== S.ai) return;
   S.ai.inputs = inputs; S.ai.emb = emb;
   aiStatus(S.ai.pts[S.step].length ? 'Selecting…' : 'Ready. Tap to select.', S.ai.pts[S.step].length > 0);
+}
+// A tap on the plate also hits the colony, and the model proposes both. The plate is the larger round
+// object, so prefer that over the model's own favourite; null when no proposal looks like a plate.
+function pickPlate(md, sc, nm) {
+  const W = S.W, H = S.H, N = S.N, round = [];
+  for (let j = 0; j < nm; j++) {
+    const m = new Uint8Array(N);
+    for (let i = 0, o = j * N; i < N; i++) m[i] = md[o + i] ? 1 : 0;
+    fillHoles(m); dropSpecks(m);
+    const c = circleFromMask(m);
+    if (!c) continue;
+    let area = 0, inside = 0, edge = 0;
+    for (let i = 0; i < N; i++) if (m[i]) {
+      const x = i % W, y = (i / W) | 0;
+      area++;
+      if ((x - c.cx) ** 2 + (y - c.cy) ** 2 <= c.r * c.r) inside++;
+      if (x === 0 || y === 0 || x === W - 1 || y === H - 1) edge++;
+    }
+    // round: nearly all of it fits in the circle of equal area; the background instead runs along the photo's edges
+    if (area > 0.002 * N && inside > 0.93 * area && edge < 0.25 * 2 * (W + H)) round.push({ m, area, score: sc[j] });
+  }
+  if (!round.length) return null;
+  const big = Math.max(...round.map((q) => q.area));
+  // near-equal sizes are the same object: take the one the model trusts most
+  return round.filter((q) => q.area > 0.9 * big).reduce((a, b) => (b.score > a.score ? b : a)).m;
 }
 async function decode(k) {
   if (decoding) { redecode = k; return; }
@@ -818,14 +888,18 @@ async function decode(k) {
       let best = -1;
       for (let j = 0; j < nm; j++) if (cov[j] > 0.002 && cov[j] < 0.99 && (best < 0 || sc[j] > sc[best])) best = j;
       console.log('ColonyAI SAM', { step, device: SAMdev, scores: Array.from(sc), coverage: cov, best });
-      if (best < 0) {
+      const plate = step === 1 ? pickPlate(md, sc, nm) : null;
+      if (best < 0 && !plate) {
         S.ai.mask[step] = null; update(step === 2 ? 'col' : undefined);
         aiStatus(`The model found nothing at that point (masks: ${cov.map((c) => Math.round(c * 100) + '%').join(', ')}; ${SAMdev}). Tap elsewhere, or use the other method.`);
         step = redecode; continue;
       }
-      const m = new Uint8Array(S.N), off = best * S.N;
-      for (let i = 0; i < S.N; i++) m[i] = md[off + i] ? 1 : 0;
-      fillHoles(m); dropSpecks(m);
+      let m = plate;
+      if (!m) {
+        m = new Uint8Array(S.N);
+        for (let i = 0, off = best * S.N; i < S.N; i++) m[i] = md[off + i] ? 1 : 0;
+        fillHoles(m); dropSpecks(m);
+      }
       S.ai.mask[step] = m;
       aiStatus(`Selected (${SAMdev}, ${((performance.now() - t0) / 1000).toFixed(1)} s). Tap again to add parts.`);
       update(step === 2 ? 'col' : undefined);

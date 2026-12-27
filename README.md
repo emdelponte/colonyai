@@ -59,8 +59,10 @@ screen is shown. Saved measurements stay in the browser and can be copied as CSV
 plate_mm, plate_diam_px, colony_px, colony_mm2, plate_pct, eq_diam_mm, plate_method,
 colony_method, colony_threshold, seconds, time).
 
-The app is a single file, `index.html`, and can be served by any static host (Netlify,
-GitHub Pages).
+The app is `index.html` plus `vendor/`, which holds Transformers.js 3.8.1 and its ONNX Runtime files
+(copied unmodified from the npm package `@huggingface/transformers`), so the AI library loads from the
+app's own site; the jsDelivr CDN is only a fallback. Publish the whole folder. It can be
+served by any static host (Netlify, GitHub Pages).
 
 An **About the app** page (link in the footer) states what the app uses, that it is an
 experimental project of the lab, that it is free to use with no warranty because it has not
